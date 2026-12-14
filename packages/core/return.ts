@@ -7,6 +7,7 @@ import { describeIssue } from '../triage/facts.ts'
 import { roster } from '../dispatch/roster.ts'
 import { Conflict } from '../dispatch/state.ts'
 import { voiceOrigin } from './env.ts'
+import { sayOptions } from './tts.ts'
 
 const openJob = (state: string) => state === 'EN_ROUTE' || state === 'ARRIVAL_CHECK'
 
@@ -42,7 +43,7 @@ export async function routeCall(inbound: Inbound, c: Call): Promise<string> {
       actionOnEmptyResult: true,
       action: voiceOrigin(calls.env) + '/voice/desk/' + role,
       method: 'POST',
-    }).say(es ? { language: 'es-US' } : english, text)
+    }).say(es ? sayOptions('es') : english, text)
     return r.toString()
   }
   if (role === 'manager') {

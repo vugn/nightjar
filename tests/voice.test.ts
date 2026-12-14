@@ -25,6 +25,7 @@ import type { Carrier } from '../packages/core/outbound.ts'
 import { active } from '../packages/dispatch/state.ts'
 import { scripts } from '../packages/scripts/index.ts'
 import { signedHttp, signedUpgrade } from '../packages/core/probe.ts'
+import { SpeechCache } from '../packages/core/tts.ts'
 import { createTestStore } from './helpers.ts'
 
 const inbound = 'CA' + 'a'.repeat(32)
@@ -38,7 +39,7 @@ afterEach(async () => {
   for (const fn of cleanups.splice(0)) await fn()
 })
 
-async function server(mode = 'ivr') {
+async function server(mode = 'ivr', speech?: SpeechCache) {
   process.env.TAC_ANALYTICS_DISABLED = 'true'
   process.env.TWILIO_LOG_LEVEL = 'silent'
   const env = environment({
@@ -60,7 +61,7 @@ async function server(mode = 'ivr') {
   const provider: Carrier = { create, inspect: vi.fn(), stop: vi.fn() }
   let now = Date.now()
   const { store: s, cleanup } = await createTestStore(() => now)
-  const voice = createVoiceApp({ env, store: s, provider })
+  const voice = createVoiceApp({ env, store: s, provider, speech })
   const worker = createWorker({ env, store: s, provider, pollMs: 60_000 } satisfies WorkerOptions)
   cleanups.push(async () => {
     await worker.stop()
@@ -978,3 +979,49 @@ it.each(['vendor', 'retry'])(
     expect(create).not.toHaveBeenCalled()
   },
 )
+
+it('uses Google Chirp 3 HD Generative voices in TwiML fallback and serves cached neural speech over <Play>', async () => {
+  const ivr = await server('ivr')
+  const intro = await ivr.start()
+  expect(intro).toContain('voice="Google.en-US-Chirp3-HD-Aoede"')
+  expect(intro).toContain('voice="Google.es-US-Chirp3-HD-Aoede"')
+
+  const fakeMp3 = Buffer.from('ID3-marin-test-audio')
+  const synth = vi.fn(async () => fakeMp3)
+  const speech = new SpeechCache(synth)
+  const live = await server('ivr', speech)
+  await live.start()
+  await live.digits('issue', '1')
+  await live.digits('electric', '1')
+  const consentXml = (await live.digits('unit', '1')).body
+  const match = consentXml.match(/<Play>(https:\/\/nightjar\.example\/voice\/tts\/[^<]+)<\/Play>/)
+  expect(match?.[1]).toBeTruthy()
+  const audioPath = new URL(match![1]!).pathname
+  const audioRes = await live.app.inject({ method: 'GET', url: audioPath })
+  expect(audioRes.statusCode).toBe(200)
+  expect(audioRes.headers['content-type']).toContain('audio/mpeg')
+  expect(audioRes.rawPayload).toEqual(fakeMp3)
+
+  const forged = await live.app.inject({ method: 'GET', url: '/voice/tts/invalid-token.mp3' })
+  expect(forged.statusCode).toBe(403)
+
+  await live.digits('consent', '1')
+  await live.digits('tech', '1')
+  await live.send('/voice/status', { CallStatus: 'completed' })
+  await live.advance(10_000)
+  expect(live.create).toHaveBeenCalledTimes(1)
+  const techUrl = live.create.mock.calls[0]![0]!.url!
+  const techXml = (await live.send(techUrl, { CallSid: tech, AnsweredBy: 'human' })).body
+  expect(techXml).toContain('<Play>https://nightjar.example/voice/tts/')
+  expect(synth.mock.calls.length).toBeGreaterThanOrEqual(2)
+
+  // Graceful fallback to Google Chirp 3 HD Generative <Say> when speech synthesis fails
+  const failing = new SpeechCache(async () => undefined)
+  const fallback = await server('ivr', failing)
+  await fallback.start()
+  await fallback.digits('issue', '1')
+  await fallback.digits('electric', '1')
+  const fallbackConsent = (await fallback.digits('unit', '1')).body
+  expect(fallbackConsent).not.toContain('<Play>')
+  expect(fallbackConsent).toContain('voice="Google.en-US-Chirp3-HD-Aoede"')
+})

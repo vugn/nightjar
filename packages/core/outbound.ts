@@ -9,6 +9,7 @@ import { uid, type Job } from '../db/interface.ts'
 import { goodbye, voice } from './inbound.ts'
 import { answer } from './intake.ts'
 import { voiceOrigin, type Env } from './env.ts'
+import { goodbyeSpeech, speak, type SpeechCache } from './tts.ts'
 
 export type Carrier = {
   create: (options: CallListInstanceCreateOptions) => Promise<{ sid: string }>
@@ -60,9 +61,11 @@ const answering = (c: Call) => typeof c.data === 'string' && c.data.startsWith('
 export class Outbound {
   calls: Calls
   api: Carrier
-  constructor(calls: Calls, api: Carrier) {
+  speech?: SpeechCache
+  constructor(calls: Calls, api: Carrier, speech?: SpeechCache) {
     this.calls = calls
     this.api = api
+    this.speech = speech
   }
 
   // Reserve quota and a durable, unique intent BEFORE touching the carrier. An ambiguous timeout is never redialled.
@@ -211,7 +214,7 @@ export class Outbound {
       "Hi, I'm Nora, the Maple Court AI demo assistant. ",
       'Hola, soy Nora, la asistente de IA de Maple Court. ',
     )
-    const ask = (next: string, text: string, multi = false) => {
+    const ask = async (next: string, text: string, multi = false) => {
       const v = voice()
       const g = v.gather({
         input: ['dtmf', 'speech'],
@@ -224,19 +227,17 @@ export class Outbound {
         method: 'POST',
         language: spanish ? 'es-US' : 'en-US',
       })
-      g.say({ language: spanish ? 'es-US' : 'en-US' }, text)
+      await speak(g, env, text, lang, s.clock(), this.speech)
       return v.toString()
     }
+    const endSpeech = (text: string) => goodbyeSpeech(env, text, lang, s.clock(), this.speech)
     if (page === 'answer' && /^(machine|fax)/.test(form.AnsweredBy ?? '')) {
       await s.updateCallDataAndTicket(c.sid, 'machine', c.ticket)
       if (c.leg === 'tech') await this.response(c, t, 'MACHINE_DETECTED')
-      return goodbye(
-        announce + say('You can call the demo line again.', 'Puede llamar otra vez a la línea de prueba.'),
-        lang,
-      )
+      return endSpeech(announce + say('You can call the demo line again.', 'Puede llamar otra vez a la línea de prueba.'))
     }
     if (page === 'answer' && !row.target?.startsWith('client:') && form.AnsweredBy !== 'human')
-      return ask(
+      return await ask(
         'human',
         announce + say('Press one or say yes to continue.', 'Pulse uno o diga sí para continuar.'),
       )
@@ -248,7 +249,7 @@ export class Outbound {
         return goodbye()
       await s.updateCallDataAndTicket(c.sid, 'update', c.ticket)
       await s.log(c.scope, t, 'callback.sent', updateText(t, s.clock()), 'twilio')
-      return goodbye(intro + say('Ticket ', 'Aviso ') + t.ref + '. ' + updateText(t, s.clock()), lang)
+      return endSpeech(intro + say('Ticket ', 'Aviso ') + t.ref + '. ' + updateText(t, s.clock()))
     }
     if (c.leg === 'arrival') {
       if (!t.consent || t.state !== 'ARRIVAL_CHECK' || c.token !== String(t.round)) return goodbye()
@@ -258,7 +259,7 @@ export class Outbound {
           '¿Ya llegó el técnico? Pulse 1 para sí o 2 para no.',
         )
         await logTurn('Nora · Arrival check', prompt)
-        return ask('arrived', intro + prompt)
+        return await ask('arrived', intro + prompt)
       }
       if (page === 'arrived' && answer(user) != null) {
         await logTurn(
@@ -269,17 +270,17 @@ export class Outbound {
         )
         await desk.action(c.scope, t.id, answer(user) ? 'arrived' : 'late')
       }
-      return goodbye(say('Thank you.', 'Gracias.'), lang)
+      return endSpeech(say('Thank you.', 'Gracias.'))
     }
     const a = active(t)
-    if (a?.id !== c.token) return goodbye('This offer has closed.')
+    if (a?.id !== c.token) return endSpeech('This offer has closed.')
     const techName = a.staff.name.split(' ')[0] ?? 'Technician'
     if (first) {
       a.status = 'OFFERED'
       await s.save(c.scope, t)
       await s.schedule(c.scope, t, 'timeout', a.id + ':offer', limits.decisionSeconds * 1000)
       await logTurn('Nora · Dispatch', brief(t))
-      return ask(
+      return await ask(
         'decision',
         intro + brief(t) + ' Say yes or press one to accept. Press two to decline, nine to opt out.',
       )
@@ -288,19 +289,19 @@ export class Outbound {
       await logTurn(techName, 'Opted out of calls (pressed 9).')
       await this.calls.mute(c.scope)
       await this.response(c, t, 'OPT_OUT')
-      return goodbye('Calls are off for this session.')
+      return endSpeech('Calls are off for this session.')
     }
     if (page === 'decision') {
       if (answer(user) !== true) {
         await logTurn(techName, user ? (user === '2' ? 'Declined job (pressed 2).' : user) : 'No response.')
         await logTurn('Nora · Dispatch', 'Thanks. I’ll move on to the next person.')
         await this.response(c, t, user ? 'DECLINED' : 'TIMEOUT')
-        return goodbye('Thanks. I’ll move on to the next person.')
+        return endSpeech('Thanks. I’ll move on to the next person.')
       }
       await s.updateCallDataAndTicket(c.sid, 'accepted', c.ticket)
       await logTurn(techName, user === '1' ? 'Accepted job (pressed 1).' : user)
       await logTurn('Nora · Dispatch', 'How many minutes until you arrive?')
-      return ask(
+      return await ask(
         'eta',
         'How many minutes until you arrive? Say a number or enter minutes followed by pound.',
         true,
@@ -313,22 +314,22 @@ export class Outbound {
         await s.updateCallDataAndTicket(c.sid, 'accepted:' + eta, c.ticket)
         await logTurn(techName, eta + ' minutes.')
         await logTurn('Nora · Dispatch', eta + ' minutes to ' + t.unit + '. Press one to confirm or two to correct.')
-        return ask(
+        return await ask(
           page === 'eta' ? 'confirm' : 'confirm2',
           eta + ' minutes to ' + t.unit + '. Press one to confirm or two to correct.',
         )
       }
-      if (page === 'eta') return ask('retry', 'Enter minutes from 1 to 240, followed by pound.', true)
+      if (page === 'eta') return await ask('retry', 'Enter minutes from 1 to 240, followed by pound.', true)
     }
     const eta = page.startsWith('confirm') && user === '1' ? Number(String(c.data).split(':')[1]) : undefined
     if (page === 'confirm' && user === '2') {
       await logTurn(techName, 'Requested to correct ETA (pressed 2).')
-      return ask('retry', 'Enter minutes from 1 to 240, followed by pound.', true)
+      return await ask('retry', 'Enter minutes from 1 to 240, followed by pound.', true)
     }
     await logTurn(techName, eta ? 'Confirmed ' + eta + ' minutes ETA.' : 'Accepted job.')
     await logTurn('Nora · Dispatch', eta ? 'Thank you. Your arrival time is confirmed.' : 'Thank you.')
     await this.response(c, t, 'ACCEPTED', eta)
-    return goodbye(eta ? 'Thank you. Your arrival time is confirmed.' : 'Thank you.')
+    return endSpeech(eta ? 'Thank you. Your arrival time is confirmed.' : 'Thank you.')
   }
 
   async status(c: Call, form: Form) {

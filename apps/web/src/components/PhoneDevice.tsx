@@ -92,6 +92,7 @@ export function PhoneDevice({
   inputForm,
   showKeypad,
   keypadDisplay,
+  highlightDigit,
   onDigit,
   onBackspace,
   muted,
@@ -122,6 +123,7 @@ export function PhoneDevice({
   }
   showKeypad?: boolean
   keypadDisplay?: string
+  highlightDigit?: string
   onDigit?: (digit: string) => void
   onBackspace?: () => void
   muted?: boolean
@@ -222,7 +224,7 @@ export function PhoneDevice({
               role="log"
               aria-live="polite"
             >
-              {captions.slice(-4).map((line) => (
+              {captions.map((line) => (
                 <div
                   key={line.id}
                   className={
@@ -311,25 +313,33 @@ export function PhoneDevice({
                 </div>
               )}
               <div className="grid grid-cols-3 gap-1.5">
-                {DIAL_KEYS.map(([digit, letters]) => (
-                  <button
-                    key={digit}
-                    type="button"
-                    aria-label={'Keypad ' + digit}
-                    onClick={() => {
-                      if (soundEnabled) playDtmf(digit)
-                      onDigit(digit)
-                    }}
-                    className="flex h-11 flex-col items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface-hover)]"
-                  >
-                    <span className="num text-sm font-bold leading-none">{digit}</span>
-                    {letters && (
-                      <span className="mt-0.5 text-[9px] font-semibold tracking-widest text-[var(--ink-faint)]">
-                        {letters}
-                      </span>
-                    )}
-                  </button>
-                ))}
+                {DIAL_KEYS.map(([digit, letters]) => {
+                  const highlighted = highlightDigit === digit
+                  return (
+                    <button
+                      key={digit}
+                      type="button"
+                      aria-label={'Keypad ' + digit}
+                      onClick={() => {
+                        if (soundEnabled) playDtmf(digit)
+                        onDigit(digit)
+                      }}
+                      className={
+                        'flex h-11 flex-col items-center justify-center rounded-lg border text-[var(--ink)] hover:bg-[var(--surface-hover)] ' +
+                        (highlighted
+                          ? 'border-2 border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                          : 'border-[var(--border-strong)] bg-[var(--surface)]')
+                      }
+                    >
+                      <span className="num text-sm font-bold leading-none">{digit}</span>
+                      {letters && (
+                        <span className="mt-0.5 text-[9px] font-semibold tracking-widest text-[var(--ink-faint)]">
+                          {letters}
+                        </span>
+                      )}
+                    </button>
+                  )
+                })}
               </div>
             </div>
           )}

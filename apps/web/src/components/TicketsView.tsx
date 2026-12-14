@@ -7,14 +7,16 @@ import { describeIssue } from '../../../../packages/triage/facts.ts'
 import { clock, status } from '../lib/client-api.ts'
 import { Dialog } from './Dialog.tsx'
 import { useDesk } from './DeskProvider.tsx'
+import { LiveDispatchPanel } from './LiveDispatchPanel.tsx'
 
 export function TicketsView() {
-  const { session, selectTicket, clearSession } = useDesk()
+  const { session, selectedId, selectTicket, clearSession } = useDesk()
   const [confirm, setConfirm] = useState(false)
   if (!session) return null
 
   const { data } = session
   const { summary: s, tickets } = data
+  const activeTicket = tickets.find((t) => t.id === selectedId) ?? tickets[0]
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-5">
@@ -92,15 +94,17 @@ export function TicketsView() {
           </p>
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             <Link
-              href="/desk"
+              href="/desk?start=1"
               className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)] no-underline hover:bg-[var(--accent-hover)]"
             >
-              <span>Go to Live Stage</span>
+              <span>Start interactive demo</span>
               <ArrowRight size={14} aria-hidden="true" />
             </Link>
           </div>
         </section>
       )}
+
+      {activeTicket && <LiveDispatchPanel ticket={activeTicket} studyCase="leak" />}
 
       {tickets.length > 0 && (
         <details className="morning rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4">

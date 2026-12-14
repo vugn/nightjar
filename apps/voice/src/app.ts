@@ -6,19 +6,21 @@ import type { Env } from '../../../packages/core/env.ts'
 import { ruleVersion } from '../../../packages/triage/index.ts'
 import { Dispatcher } from '../../../packages/core/dispatch.ts'
 import { Calls, doneStatuses, type Call } from '../../../packages/core/calls.ts'
-import { Inbound, goodbye } from '../../../packages/core/inbound.ts'
+import { Inbound, STATIC_SPEECH_PROMPTS, goodbye } from '../../../packages/core/inbound.ts'
 import { carrier, Outbound, type Carrier } from '../../../packages/core/outbound.ts'
 import { attachPhone, offerLink } from '../../../packages/core/pair.ts'
 import { handleMenu, routeCall } from '../../../packages/core/return.ts'
 import { validate, type Form } from '../../../packages/core/security.ts'
+import { SpeechCache, verifySpeech } from '../../../packages/core/tts.ts'
 
 export type VoiceAppOptions = {
   env: Env
   store: Store
   provider?: Carrier
+  speech?: SpeechCache
 }
 
-export function createVoiceApp({ env, store, provider }: VoiceAppOptions) {
+export function createVoiceApp({ env, store, provider, speech: customSpeech }: VoiceAppOptions) {
   const app = Fastify({
     logger: { level: 'warn' },
     logController: new LogController({ disableRequestLogging: true }),
@@ -34,14 +36,28 @@ export function createVoiceApp({ env, store, provider }: VoiceAppOptions) {
   app.register(formbody)
   app.register(websocket, { options: { maxPayload: 65536 } })
 
+  const speech = customSpeech ?? new SpeechCache()
   const desk = new Dispatcher(store)
   const calls = new Calls(env, desk)
-  const inbound = new Inbound(calls)
-  const outbound = new Outbound(calls, provider ?? carrier(env))
+  const inbound = new Inbound(calls, speech)
+  const outbound = new Outbound(calls, provider ?? carrier(env), speech)
+
+  if (env.VOICE_MODE === 'gpt-live' && env.OPENAI_API_KEY.startsWith('sk-')) {
+    void speech.warm(env, STATIC_SPEECH_PROMPTS, store.clock())
+  }
 
   app.get('/health', async (_, reply) => {
     const ok = await store.ping()
     return reply.code(ok ? 200 : 503).send({ ok, service: 'voice', voice: env.VOICE_MODE, rules: ruleVersion })
+  })
+
+  app.get<{ Params: { signed: string } }>('/voice/tts/:signed', async (req, reply) => {
+    const token = req.params.signed.replace(/\.mp3$/i, '')
+    const hash = verifySpeech(env, token, store.clock())
+    if (!hash) return reply.code(403).send()
+    const audio = speech.get(hash, store.clock())
+    if (!audio) return reply.code(404).send()
+    return reply.header('Cache-Control', 'private, max-age=300').type('audio/mpeg').send(audio)
   })
 
   app.register(async (routes) => {

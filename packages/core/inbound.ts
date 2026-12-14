@@ -9,13 +9,14 @@ import { paused, type Form } from './security.ts'
 import type { Facts } from '../triage/facts.ts'
 import { copy, type Copy } from '../scripts/index.ts'
 import { voiceOrigin } from './env.ts'
+import { goodbyeSpeech, sayOptions, speak, type SpeechCache } from './tts.ts'
 
 export const voice = () => new twilio.twiml.VoiceResponse()
-export const english = { language: 'en-US' as const }
+export const english = sayOptions('en')
 
 export function goodbye(text?: string, language: 'en' | 'es' = 'en') {
   const r = voice()
-  if (text) r.say({ language: language === 'es' ? 'es-US' : 'en-US' }, text)
+  if (text) r.say(sayOptions(language), text)
   r.hangup()
   return r.toString()
 }
@@ -61,6 +62,17 @@ const keypadPrompts: Record<string, Copy> = {
   ),
 }
 
+export const STATIC_SPEECH_PROMPTS: readonly { text: string; language: 'en' | 'es' }[] = [
+  { text: keypadPrompts.consent!.en, language: 'en' },
+  { text: keypadPrompts.consent!.es, language: 'es' },
+  { text: keypadPrompts.tech!.en, language: 'en' },
+  { text: keypadPrompts.tech!.es, language: 'es' },
+  { text: logged.en, language: 'en' },
+  { text: logged.es, language: 'es' },
+  { text: safeExit.en, language: 'en' },
+  { text: safeExit.es, language: 'es' },
+]
+
 type Pending = { sid: string; mode: string; expires: number }
 type Frame = {
   type?: string
@@ -74,11 +86,13 @@ type Frame = {
 
 export class Inbound {
   calls: Calls
+  speech?: SpeechCache
   pending = new Map<string, Pending>()
   active = new Set<WebSocket>()
 
-  constructor(calls: Calls) {
+  constructor(calls: Calls, speech?: SpeechCache) {
     this.calls = calls
+    this.speech = speech
   }
 
   cleanup() {
@@ -130,14 +144,15 @@ export class Inbound {
 
   async finish(c: Call, provider: string): Promise<string> {
     const state = await this.calls.read(c.sid)
+    const now = this.calls.store.clock()
     if (state.phase === 'done') {
       // Deliver the last line (including every P0 script) from static TwiML, outside the model.
       // Returning <Say><Hangup> only starts playback. Keep the line busy until the carrier confirms completion.
       await this.calls.store.updateCallFinishing(c.sid)
-      return goodbye(state.reply, state.language)
+      return goodbyeSpeech(this.calls.env, state.reply, state.language, now, this.speech)
     }
-    if (c.ended || this.calls.store.clock() - c.started >= (limits.callSeconds - 10) * 1000)
-      return goodbye(safeExit[state.language], state.language)
+    if (c.ended || now - c.started >= (limits.callSeconds - 10) * 1000)
+      return goodbyeSpeech(this.calls.env, safeExit[state.language], state.language, now, this.speech)
     if (state.phase === 'consent' || state.phase === 'tech') return this.menu(c, state.phase)
     return this.connect(c, provider === 'gpt-live' && state.turns <= 22 ? 'relay' : 'ivr')
   }
@@ -296,9 +311,10 @@ export class Inbound {
   private async menu(c: Call, page = 'issue', retry = 0) {
     const state = await this.calls.read(c.sid)
     const lang = state.language
+    const now = this.calls.store.clock()
     const prompt = keypadPrompts[page]?.[lang]
-    if (!prompt || retry > 1 || this.calls.store.clock() - c.started > (limits.callSeconds - 20) * 1000)
-      return goodbye(safeExit[lang], lang)
+    if (!prompt || retry > 1 || now - c.started > (limits.callSeconds - 20) * 1000)
+      return goodbyeSpeech(this.calls.env, safeExit[lang], lang, now, this.speech)
     // One receipt per CallSid and URL. Give Spanish selection its own idempotency key.
     const action = page === 'issue' && lang === 'es' ? 'issue-es' : page
     const r = voice()
@@ -312,11 +328,10 @@ export class Inbound {
     })
     const script =
       page === 'unit' && state.facts.category ? triage(state.facts, state.misses).sayVerbatim[lang] : ''
-    const options = lang === 'es' ? { language: 'es-US' as const } : english
     const offerSpanish = page === 'issue' && lang === 'en'
-    if (offerSpanish) gather.say({ language: 'es-US' }, switchLanguage)
-    if (script) gather.say(options, script)
-    gather.say(options, prompt)
+    if (offerSpanish) await speak(gather, this.calls.env, switchLanguage, 'es', now, this.speech)
+    const combined = [script, prompt].filter(Boolean).join(' ')
+    await speak(gather, this.calls.env, combined, lang, now, this.speech)
     const initialIvr =
       page === 'issue' &&
       retry === 0 &&
@@ -334,7 +349,8 @@ export class Inbound {
 
   async keypad(c: Call, page: string, retry: number, form: Form) {
     const state = await this.calls.read(c.sid)
-    if (state.phase === 'done') return goodbye(state.reply, state.language)
+    const now = this.calls.store.clock()
+    if (state.phase === 'done') return goodbyeSpeech(this.calls.env, state.reply, state.language, now, this.speech)
     if (page === 'issue-es') {
       if (state.language !== 'es') return goodbye()
       page = 'issue'
@@ -342,7 +358,6 @@ export class Inbound {
     if ((page === 'consent' || page === 'tech') && (state.phase !== page || !state.confirmed))
       return goodbye()
     const d = form.Digits ?? ''
-    const now = this.calls.store.clock()
     const note = (en: string, es: string) =>
       appendTranscriptLine(state.transcript, 'Resident', state.language === 'es' ? es : en, now)
     const repeat = () => this.menu(c, page, retry + 1)
@@ -465,7 +480,7 @@ export class Inbound {
       return save(state, 'unit')
     }
     if (page === 'unit') {
-      if (d !== '1') return goodbye(safeExit[state.language], state.language)
+      if (d !== '1') return goodbyeSpeech(this.calls.env, safeExit[state.language], state.language, now, this.speech)
       state.confirmed = true
       state.transcript = note('Confirmed unit 3B (pressed 1).', 'Confirmó el apartamento 3B (marcó 1).')
       state.reply = logged[state.language]
@@ -484,7 +499,7 @@ export class Inbound {
         d === '1' ? 'Agreed to take the technician call (pressed 1).' : 'Declined the technician role (pressed 2).',
         d === '1' ? 'Aceptó recibir la llamada de técnico (marcó 1).' : 'Rechazó la llamada de técnico (marcó 2).',
       )
-    } else return goodbye(safeExit[state.language], state.language)
+    } else return goodbyeSpeech(this.calls.env, safeExit[state.language], state.language, now, this.speech)
     if (access.autoTech && access.technician) state.tech = true
     return complete({ ...state, reply: logged[state.language] })
   }

@@ -66,7 +66,51 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const { config } = session
   const modeLabel = config.voice !== 'off' ? 'Twilio Live' : 'Interactive Demo'
-  const hideBar = pathname === '/desk'
+
+  if (pathname === '/desk') {
+    return (
+      <div className="min-h-dvh bg-[var(--canvas)] text-[var(--ink)]">
+        {(phone.error || connection || warning) && (
+          <div className="mx-auto max-w-xl px-4 pt-3">
+            {phone.error && (
+              <p
+                role="alert"
+                className="mb-2 rounded-lg border border-[var(--crimson-border)] bg-[var(--crimson-soft)] px-4 py-2 text-xs font-medium text-[var(--crimson)]"
+              >
+                {phone.error}
+              </p>
+            )}
+            {(connection || warning) && (
+              <div
+                className="offer flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-4 py-2 text-xs"
+                role="alert"
+              >
+                <p className="m-0 font-medium text-[var(--ink)]">{connection || warning}</p>
+                {connection || warning.includes('expired') ? (
+                  <button
+                    type="button"
+                    className="rounded border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-1 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-hover)]"
+                    onClick={() => location.reload()}
+                  >
+                    Reload
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="rounded border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-1 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-hover)]"
+                    onClick={() => setWarning('')}
+                  >
+                    Dismiss
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        {children}
+      </div>
+    )
+  }
 
   return (
     <div className="min-h-screen bg-[var(--canvas)] text-[var(--ink)]">
@@ -172,7 +216,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
 
       <main className="mx-auto max-w-[1344px] px-4 py-6 sm:px-6">
-        {!hideBar && phone.bar}
+        {phone.bar}
         {phone.error && (
           <p
             role="alert"

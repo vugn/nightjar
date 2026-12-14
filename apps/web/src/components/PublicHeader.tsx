@@ -28,7 +28,7 @@ export function PublicHeader() {
 
   return (
     <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]">
-      <div className="mx-auto flex h-14 max-w-[1280px] items-center justify-between gap-3 px-4 sm:px-6">
+      <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
         <Link
           href="/"
           className="flex items-center gap-2 text-base font-bold tracking-tight text-[var(--ink)] no-underline"
@@ -44,18 +44,12 @@ export function PublicHeader() {
           <span>Nightjar</span>
         </Link>
 
-        <nav aria-label="Primary" className="flex items-center gap-2 sm:gap-5">
+        <nav aria-label="Primary" className="flex items-center gap-2 sm:gap-4">
           <Link
             href="/how-it-works"
-            className="px-1.5 py-1 text-sm font-medium text-[var(--ink-muted)] no-underline hover:text-[var(--ink)]"
+            className="px-2 py-1 text-sm font-medium text-[var(--ink-muted)] no-underline hover:text-[var(--ink)]"
           >
             How it works
-          </Link>
-          <Link
-            href="/#scenarios"
-            className="hidden px-1.5 py-1 text-sm font-medium text-[var(--ink-muted)] no-underline hover:text-[var(--ink)] sm:inline-block"
-          >
-            Scenarios
           </Link>
           <button
             type="button"
@@ -67,12 +61,6 @@ export function PublicHeader() {
           >
             {theme === 'dark' ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
           </button>
-          <Link
-            href="/desk"
-            className="inline-flex h-9 items-center whitespace-nowrap rounded-md bg-[var(--accent)] px-3.5 text-sm font-semibold text-[var(--accent-ink)] no-underline hover:bg-[var(--accent-hover)]"
-          >
-            Launch Live Stage
-          </Link>
         </nav>
       </div>
     </header>

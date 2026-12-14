@@ -106,13 +106,13 @@ export function DeskProvider({ children }: { children: ReactNode }) {
       )
       if (update.data.linked && (!linked.current || update.data.intake)) {
         linked.current = true
-        router.push('/desk')
+        router.push('/desk?stage=live')
       }
       const newest = update.data.tickets.find((t) => t.channel === 'voice')
       if (newest && newest.id !== lastVoice.current) {
         lastVoice.current = newest.id
         setSelectedId(newest.id)
-        router.push('/desk')
+        router.push('/desk?stage=live')
       }
     }
     return () => source.close()
@@ -154,19 +154,12 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const selectTicket = useCallback(
-    (id?: string) => {
-      selectSeq.current += 1
-      hush()
-      setWarning('')
-      setSelectedId(id)
-      if (id !== undefined) {
-        router.push('/desk?ticket=' + id)
-        window.scrollTo(0, 0)
-      }
-    },
-    [router],
-  )
+  const selectTicket = useCallback((id?: string) => {
+    selectSeq.current += 1
+    hush()
+    setWarning('')
+    setSelectedId(id)
+  }, [])
 
   const clearSession = useCallback(async () => {
     try {
