@@ -1,0 +1,50 @@
+property: Maple Court
+address: 42 Elm Street
+timezone: America/Los_Angeles
+units: [1A, 1B, 1C, 1D, 2A, 2B, 2C, 2D, 3A, 3B, 3C, 3D]
+staff:
+  - id: alex
+    name: Alex Park
+    tier: primary
+    skills: [plumbing, general, locksmith, hvac, electrical]
+    consent: true
+    limit: 2
+  - id: priya
+    name: Priya Patel
+    tier: backup
+    skills: [plumbing, general, hvac, electrical]
+    consent: true
+    limit: 2
+  - id: jordan
+    name: Jordan Lee
+    tier: backup
+    skills: [plumbing, general, locksmith, hvac, electrical]
+    consent: true
+    limit: 2
+  - id: acme
+    name: Acme Plumbing
+    tier: vendor
+    skills: [plumbing]
+    consent: true
+    limit: 2
+  - id: dana
+    name: Dana Reed
+    tier: manager
+    skills: [general]
+    consent: true
+    limit: 6
+  - id: sam
+    name: Sam Ruiz
+    tier: backup_manager
+    skills: [general]
+    consent: true
+    limit: 6
+skill_map:
+  water: plumbing
+  no_water: plumbing
+  sewage: plumbing
+  heating: hvac
+  cooling: hvac
+  power_out: electrical
+  electrical: electrical
+  lockout: locksmith

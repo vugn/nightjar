@@ -1,0 +1,232 @@
+'use client'
+
+import Link from 'next/link'
+import { usePathname } from 'next/navigation'
+import { Moon, Phone, Sun, Volume2, VolumeX } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { hush, say } from '../lib/client-api.ts'
+import { useDesk } from './DeskProvider.tsx'
+
+const navItems = [
+  { href: '/', label: 'Switchboard' },
+  { href: '/tickets', label: 'Ticket log' },
+  { href: '/how-it-works', label: 'How it works' },
+] as const
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname()
+  const {
+    session,
+    loadError,
+    theme,
+    toggleTheme,
+    sound,
+    setSound,
+    onCall,
+    phone,
+    connection,
+    warning,
+    setWarning,
+    openCallDialog,
+    selectedId,
+    name,
+  } = useDesk()
+  const [speechCapable, setSpeechCapable] = useState(false)
+
+  useEffect(() => {
+    setSpeechCapable('speechSynthesis' in window)
+  }, [])
+
+  if (!session) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[var(--canvas)] px-4 text-center">
+        <svg className="h-10 w-10 text-[var(--accent)]" viewBox="0 0 60 50" fill="currentColor" aria-hidden="true">
+          <path d="M0 31 26 22 12 4Q30 8 36 13L43 20Q49 16 54 22L60 24 53 25Q45 39 12 46L29 32 19 30Z" />
+        </svg>
+        {loadError ? (
+          <div className="space-y-3">
+            <p role="alert" className="m-0 text-sm font-medium text-[var(--ink)]">
+              The desk couldn’t connect.
+            </p>
+            <button
+              type="button"
+              className="rounded-md bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
+              onClick={() => location.reload()}
+            >
+              Retry
+            </button>
+          </div>
+        ) : (
+          <p role="status" className="m-0 text-sm text-[var(--ink-muted)]">
+            Opening the night desk…
+          </p>
+        )}
+      </div>
+    )
+  }
+
+  const activeTicket = session.data.tickets.find((t) => t.id === selectedId)
+  const previewMode = !activeTicket
+  const badgeText =
+    session.config.voice !== 'off'
+      ? activeTicket?.channel === 'voice'
+        ? 'Twilio'
+        : previewMode
+          ? 'Simulated'
+          : 'Sandbox'
+      : previewMode
+        ? 'Simulated'
+        : 'Sandbox'
+
+  return (
+    <div className="min-h-screen bg-[var(--canvas)] text-[var(--ink)]">
+      <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]">
+        <div className="mx-auto flex h-14 max-w-[1344px] items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2">
+            <Link
+              href="/"
+              className="flex shrink-0 items-center gap-2 text-base font-bold tracking-tight text-[var(--ink)] no-underline"
+            >
+              <svg
+                className="h-6 w-7 text-[var(--accent)]"
+                viewBox="0 0 60 50"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M0 31 26 22 12 4Q30 8 36 13L43 20Q49 16 54 22L60 24 53 25Q45 39 12 46L29 32 19 30Z" />
+              </svg>
+              <span>Nightjar</span>
+            </Link>
+            <span className="hidden rounded border border-[var(--border)] bg-[var(--slate-pill)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-muted)] sm:inline-block">
+              {badgeText}
+            </span>
+          </div>
+
+          <nav aria-label="Main" className="hidden h-full items-center gap-5 md:flex">
+            {navItems.map((item) => {
+              const current = pathname === item.href
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={current ? 'page' : undefined}
+                  className={
+                    'inline-flex h-14 items-center border-b-2 px-2 text-sm font-medium no-underline ' +
+                    (current
+                      ? 'border-[var(--accent)] text-[var(--ink)]'
+                      : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]')
+                  }
+                >
+                  {item.label}
+                </Link>
+              )
+            })}
+          </nav>
+
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              aria-pressed={theme === 'dark'}
+              title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)] sm:h-9 sm:w-9"
+            >
+              {theme === 'dark' ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
+            </button>
+            {speechCapable && (
+              <button
+                type="button"
+                title={sound ? 'Mute demo audio' : 'Enable demo audio'}
+                aria-pressed={sound}
+                aria-label="Demo audio"
+                disabled={onCall}
+                onClick={() => {
+                  if (sound) hush()
+                  else {
+                    const fallback = session.samples[name]?.events.at(-1)?.text ?? 'Demo audio enabled'
+                    say(fallback, name === 'spanish' ? 'es' : 'en')
+                  }
+                  setSound(!sound)
+                }}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)] disabled:opacity-50 sm:h-9 sm:w-9"
+              >
+                {sound ? <Volume2 size={16} aria-hidden="true" /> : <VolumeX size={16} aria-hidden="true" />}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={openCallDialog}
+              disabled={onCall}
+              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md bg-[var(--accent)] px-2.5 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] disabled:opacity-50 sm:h-9 sm:px-3.5 sm:text-sm"
+            >
+              <Phone size={14} fill="currentColor" aria-hidden="true" />
+              <span>Try a call</span>
+            </button>
+          </div>
+        </div>
+        <nav
+          aria-label="Mobile sections"
+          className="flex items-center justify-around border-t border-[var(--border)] px-3 md:hidden"
+        >
+          {navItems.map((item) => {
+            const current = pathname === item.href
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={current ? 'page' : undefined}
+                className={
+                  'inline-flex h-10 items-center whitespace-nowrap border-b-2 px-2 text-xs font-medium no-underline ' +
+                  (current
+                    ? 'border-[var(--accent)] text-[var(--ink)]'
+                    : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]')
+                }
+              >
+                {item.label}
+              </Link>
+            )
+          })}
+        </nav>
+      </header>
+
+      <main className="mx-auto max-w-[1344px] px-4 py-6 sm:px-6">
+        {phone.bar}
+        {phone.error && (
+          <p
+            role="alert"
+            className="mb-4 rounded-lg border border-[var(--crimson-border)] bg-[var(--crimson-soft)] px-4 py-2.5 text-sm font-medium text-[var(--crimson)]"
+          >
+            {phone.error}
+          </p>
+        )}
+        {(connection || warning) && (
+          <div
+            className="offer mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-4 py-2.5 text-sm"
+            role="alert"
+          >
+            <p className="m-0 font-medium text-[var(--ink)]">{connection || warning}</p>
+            {connection || warning.includes('expired') ? (
+              <button
+                type="button"
+                className="rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-1 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-hover)]"
+                onClick={() => location.reload()}
+              >
+                Reload
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-1 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-hover)]"
+                onClick={() => setWarning('')}
+              >
+                Dismiss
+              </button>
+            )}
+          </div>
+        )}
+        {children}
+      </main>
+    </div>
+  )
+}

@@ -1,0 +1,16 @@
+*
+!apps/
+!apps/**
+apps/web/.next
+apps/web/out
+!packages/
+!packages/**
+!config/
+!config/**
+!tsconfig.json
+!package.json
+!package-lock.json
+!LICENSE
+**/.env*
+**/node_modules
+**/.DS_Store

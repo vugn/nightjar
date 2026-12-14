@@ -1,0 +1,125 @@
+# Nightjar demo policy. Expressions on one line are AND, rows inside "any" are OR.
+thresholds:
+  cold: 40
+  vulnerableCold: 55
+  hot: 90
+  followUps: 2
+  mergeMinutes: 90
+  ringSeconds: 25
+  decisionSeconds: 45
+  callSeconds: 360
+  maxDispatchMinutes: 12
+  arrivalBufferMinutes: 15
+  unknownEtaMinutes: 45
+  retryMinutes: 15
+  retryLimit: 4
+  maxEtaMinutes: 240
+rules:
+  - id: R01
+    level: P0
+    any: [{category: gas_smell}, {gas_smell: true}]
+    reason: A possible gas leak requires immediate evacuation.
+    script: GAS_EVACUATE
+  - id: R02
+    level: P0
+    any: [{category: smoke_fire}, {smoke_or_fire: true}]
+    reason: Smoke or fire was reported.
+    script: FIRE_EVACUATE
+  - id: R03
+    level: P0
+    any: [{category: co_alarm}, {co_alarm_sounding: true}]
+    reason: A carbon monoxide alarm was reported.
+    script: CO_EVACUATE
+  - id: R04
+    level: P0
+    any: [{injury: true}, {immediate_danger: true}]
+    reason: A person may be injured or in immediate danger.
+    script: EMERGENCY_911
+  - id: R05
+    level: P0
+    any: [{sparks_or_burning_smell: true}]
+    reason: Sparks or a burning smell indicate immediate danger.
+    script: ELECTRICAL_DANGER
+  - id: R06
+    level: P1
+    any: [{water_active: true, water_near_electrical: true}]
+    reason: Water is reaching an electrical fixture.
+    script: WATER_ELECTRICAL
+  - id: R07
+    level: P1
+    any:
+      - {water_active: true, water_spreading: true}
+      - {water_active: true, water_source: ceiling}
+      - {water_active: true, affects_other_units: true}
+    reason: An active leak is overhead, spreading or affecting other units.
+    script: WATER_ACTIVE
+  - id: R08
+    level: P1
+    any: [{category: sewage}]
+    reason: A sewage backup requires immediate attention.
+    script: SEWAGE
+  - id: R09
+    level: P1
+    any: [{heat_out: true, outdoor_temp_f: cold}]
+    reason: The heat is off in cold weather.
+    script: HEAT_OUT_COLD
+  - id: R10
+    level: P1
+    any: [{heat_out: true, vulnerable_occupants: true, outdoor_temp_f: vulnerableCold}]
+    reason: A vulnerable resident has no heat in cool weather.
+    script: HEAT_OUT_VULNERABLE
+  - id: R11
+    level: P1
+    any: [{lock_issue: lock_broken_cannot_secure, ground_floor: true}]
+    reason: A ground-floor home cannot be secured.
+    script: SECURITY_DOOR
+  - id: R12
+    level: P1
+    any: [{power_scope: building}]
+    reason: Building-wide outage. The manager needs to check utility status first.
+    script: POWER_BUILDING
+  - id: R13
+    level: P1
+    any: [{category: no_water, affects_other_units: true}]
+    reason: Multiple homes have lost water service.
+    script: NO_WATER_BUILDING
+  - id: R15
+    level: P1
+    any: [{category: cooling, outdoor_temp_f: hot, vulnerable_occupants: true}]
+    reason: A vulnerable resident has lost cooling in hot weather.
+    script: HEAT_RISK
+  - id: R14
+    level: P2
+    any: [{toilets_working: 0}]
+    reason: No working toilet remains.
+    script: NO_TOILET
+  - id: R16
+    level: P2
+    any: [{lock_issue: tenant_locked_out}, {category: lockout}]
+    reason: Lockout requests require identity verification.
+    script: LOCKOUT
+  - id: R17
+    level: P2
+    any: [{water_active: true}]
+    reason: A contained leak needs priority follow-up.
+    script: WATER_MINOR
+  - id: R18
+    level: P2
+    any: [{heat_out: true}]
+    reason: The heating is off in mild weather.
+    script: HEAT_OUT_MILD
+  - id: R20
+    level: P2
+    any: [{power_scope: unit}, {category: no_water}, {lock_issue: lock_broken_cannot_secure}, {disputed: true}]
+    reason: Priority review by the morning team is required.
+    script: PRIORITY
+  - id: R19
+    level: P3
+    any: [{}]
+    reason: No immediate hazard was reported. No one needs to be woken.
+    script: ROUTINE
+  - id: R99
+    level: P1
+    any: [{uncertain: true}]
+    reason: Critical facts remain unknown. Request human review now.
+    script: UNCERTAIN

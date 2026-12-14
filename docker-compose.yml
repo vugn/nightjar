@@ -1,0 +1,91 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-nightjar}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nightjar}
+      POSTGRES_DB: ${POSTGRES_DB:-nightjar}
+    ports:
+      - "127.0.0.1:${PG_LOCAL_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nightjar} -d ${POSTGRES_DB:-nightjar}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    restart: unless-stopped
+    init: true
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HOST: 0.0.0.0
+      WORKER_PORT: 4188
+      DATABASE_URL: postgresql://${POSTGRES_USER:-nightjar}:${POSTGRES_PASSWORD:-nightjar}@postgres:5432/${POSTGRES_DB:-nightjar}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${WORKER_LOCAL_PORT:-4188}:4188"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+
+  voice:
+    build:
+      context: .
+      dockerfile: Dockerfile.voice
+    restart: unless-stopped
+    init: true
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HOST: 0.0.0.0
+      VOICE_PORT: 4187
+      DATABASE_URL: postgresql://${POSTGRES_USER:-nightjar}:${POSTGRES_PASSWORD:-nightjar}@postgres:5432/${POSTGRES_DB:-nightjar}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${VOICE_LOCAL_PORT:-4187}:4187"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    restart: unless-stopped
+    init: true
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HOSTNAME: 0.0.0.0
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-nightjar}:${POSTGRES_PASSWORD:-nightjar}@postgres:5432/${POSTGRES_DB:-nightjar}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      worker:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${WEB_LOCAL_PORT:-3000}:3000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+
+volumes:
+  pgdata:

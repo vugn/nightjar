@@ -1,0 +1,151 @@
+@import "tailwindcss";
+
+:root {
+  --canvas: #f7f7f5;
+  --surface: #ffffff;
+  --surface-subtle: #fafaf8;
+  --surface-hover: #f1f1ec;
+  --border: #e4e4e0;
+  --border-strong: #cfcfc8;
+  --ink: #141413;
+  --ink-muted: #575652;
+  --ink-faint: #6b6a65;
+  --accent: #b45309;
+  --accent-hover: #9a4507;
+  --accent-ink: #ffffff;
+  --accent-soft: #fff6eb;
+  --accent-border: #f2cfab;
+  --emerald: #047857;
+  --emerald-soft: #ecfdf5;
+  --emerald-border: #86efac;
+  --crimson: #b91c1c;
+  --crimson-soft: #fef2f2;
+  --crimson-border: #fca5a5;
+  --slate-pill: #f1f1ed;
+  --font-sans: "IBM Plex Sans Variable", "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Manrope Variable", "Manrope", "IBM Plex Sans Variable", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.dark {
+  --canvas: #0d0f12;
+  --surface: #14171c;
+  --surface-subtle: #191d24;
+  --surface-hover: #20252e;
+  --border: #252a34;
+  --border-strong: #353c4a;
+  --ink: #f2f4f7;
+  --ink-muted: #a8b0bd;
+  --ink-faint: #8e96a4;
+  --accent: #f59e0b;
+  --accent-hover: #fbbf24;
+  --accent-ink: #0d0f12;
+  --accent-soft: rgba(245, 158, 11, 0.14);
+  --accent-border: rgba(245, 158, 11, 0.42);
+  --emerald: #34d399;
+  --emerald-soft: rgba(16, 185, 129, 0.14);
+  --emerald-border: rgba(52, 211, 153, 0.45);
+  --crimson: #f87171;
+  --crimson-soft: rgba(239, 68, 68, 0.14);
+  --crimson-border: rgba(248, 113, 113, 0.45);
+  --slate-pill: #1e232c;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: var(--font-display);
+}
+
+.num,
+time,
+code,
+.font-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+button,
+a,
+input,
+select {
+  font-family: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.wave rect {
+  fill: var(--accent);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.speaking .wave rect {
+  animation: nightjar-wave 1.15s ease-in-out infinite alternate;
+}
+
+.speaking .wave rect:nth-child(odd) {
+  animation-delay: 0.25s;
+}
+
+.paused .wave rect {
+  animation-play-state: paused;
+}
+
+@keyframes nightjar-wave {
+  from {
+    transform: scaleY(0.5);
+    opacity: 0.72;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .speaking .wave rect {
+    animation: none;
+  }
+}
+
+dialog.nj-dialog {
+  margin: auto;
+  padding: 0;
+  width: min(520px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.22);
+}
+
+dialog.nj-dialog::backdrop {
+  background: rgba(10, 12, 16, 0.55);
+}

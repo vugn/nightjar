@@ -1,0 +1,24 @@
+Nightjar third-party runtime dependencies
+
+@fastify/formbody@8.0.2 — MIT
+@fastify/websocket@11.3.8 — MIT
+@fontsource-variable/ibm-plex-sans@5.3.1 — OFL-1.1
+@fontsource-variable/manrope@5.3.2 — OFL-1.1
+@fontsource/ibm-plex-mono@5.3.2 — OFL-1.1
+@tailwindcss/postcss@4.3.5 — MIT
+@twilio/voice-sdk@2.19.1 — Apache-2.0
+drizzle-orm@0.45.4 — Apache-2.0
+fastify@5.12.9 — MIT
+lucide-react@1.91.0 — ISC
+next@16.5.1 — MIT
+openai@7.74.0 — Apache-2.0
+pg@8.23.1 — MIT
+react@19.3.1 — MIT
+react-dom@19.3.1 — MIT
+tailwindcss@4.3.5 — MIT
+tsx@4.23.16 — MIT
+twilio@5.13.1 — MIT
+twilio-agent-connect@2.7.0 — MIT
+ws@8.23.2 — MIT
+yaml@2.9.1 — ISC
+zod@4.6.7 — MIT

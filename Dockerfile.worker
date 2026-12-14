@@ -1,0 +1,17 @@
+FROM node:24-bookworm-slim AS build
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci --no-fund --no-audit && npm prune --omit=dev --no-fund --no-audit
+
+FROM node:24-bookworm-slim
+WORKDIR /app
+ENV HOST=0.0.0.0 WORKER_PORT=4188 NODE_ENV=production
+COPY --from=build /app/node_modules ./node_modules
+COPY package*.json LICENSE ./
+COPY packages ./packages
+COPY config ./config
+COPY apps/worker ./apps/worker
+USER node
+EXPOSE 4188
+HEALTHCHECK --interval=20s --timeout=4s --start-period=10s --retries=3 CMD ["node","-e","fetch('http://127.0.0.1:' + (process.env.WORKER_PORT || 4188) + '/health').then(r => process.exit(r.ok ? 0 : 1))"]
+CMD ["node_modules/.bin/tsx","apps/worker/src/index.ts"]
