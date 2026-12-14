@@ -1,34 +1,20 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { ArrowRight, Check, Headphones, Phone, RotateCcw, Users } from 'lucide-react'
+import { ArrowRight, Check, Headphones, KeyRound, Lock, Phone, RotateCcw } from 'lucide-react'
 import { active, type Ticket } from '../../../../packages/dispatch/state.ts'
 import type { Intake } from '../../../../packages/core/intake.ts'
 import type { Role } from '../../../../packages/core/calls.ts'
 import { request, say, status } from '../lib/client-api.ts'
 import { describeIssue } from '../../../../packages/triage/facts.ts'
 import { statements } from '../../../../packages/simulator/scenarios.ts'
-
-function formatDispatchBrief(t: Ticket, address: string) {
-  const f = t.triage.inputs
-  return (
-    describeIssue(f) +
-    ' at ' +
-    address +
-    ', unit ' +
-    t.unit +
-    '. ' +
-    (f.water_near_electrical ? 'Water near electricity. ' : '') +
-    (t.language === 'es' ? 'The resident speaks Spanish. ' : '') +
-    'Can you take the job?'
-  )
-}
 import { useDesk } from './DeskProvider.tsx'
+import { LiveDispatchPanel } from './LiveDispatchPanel.tsx'
 import { PhoneDevice, type PhoneCaption } from './PhoneDevice.tsx'
 import { Verification } from './Phone.tsx'
 import type { OrbState } from './LiveVoiceOrb.tsx'
 
-type StudyCase = 'leak' | 'gas' | 'routine' | 'spanish'
+export type StudyCase = 'leak' | 'gas' | 'routine' | 'spanish'
 
 const STUDY_CASES: readonly {
   id: StudyCase
@@ -67,6 +53,21 @@ const STUDY_CASES: readonly {
   },
 ]
 
+function formatDispatchBrief(t: Ticket, address: string) {
+  const f = t.triage.inputs
+  return (
+    describeIssue(f) +
+    ' at ' +
+    address +
+    ', unit ' +
+    t.unit +
+    '. ' +
+    (f.water_near_electrical ? 'Water near electricity. ' : '') +
+    (t.language === 'es' ? 'The resident speaks Spanish. ' : '') +
+    'Can you take the job?'
+  )
+}
+
 function replyChipsForCase(draft: Intake | null, sc: StudyCase): string[] {
   if (!draft || (!draft.asked && draft.phase === 'facts') || draft.asked === 'category') {
     const match = STUDY_CASES.find((c) => c.id === sc)
@@ -76,35 +77,28 @@ function replyChipsForCase(draft: Intake | null, sc: StudyCase): string[] {
   if (draft.asked === 'water_source') return ['Ceiling', 'Pipe', 'Sink']
   if (draft.asked === 'water_spreading') return ['No, staying in one spot', 'Yes, spreading']
   if (draft.asked === 'affects_other_units') return ['No, only 3B', 'Yes, unit 2B too']
-  if (draft.phase === 'consent') return draft.language === 'es' ? ['Sí', 'No'] : ['Yes', 'No']
-  if (draft.phase === 'tech') return draft.language === 'es' ? ['Sí', 'No'] : ['Yes', 'No']
+  if (draft.phase === 'consent' || draft.phase === 'tech' || draft.phase === 'confirm') {
+    return draft.language === 'es' ? ['Sí', 'No'] : ['Yes', 'No']
+  }
   return draft.language === 'es' ? ['Sí', 'No'] : ['Yes', 'No']
 }
 
-function buildStaffTrail(t: Ticket | undefined, events: { ticket: string; kind: string; text: string }[]) {
-  if (!t) return 'Alex (standby) -> Priya (standby) -> Jordan (standby)'
-  const parts = t.attempts.map((a) => {
-    const first = a.staff.name.split(' ')[0]
-    const label =
-      a.status === 'OFFERED'
-        ? 'Ringing'
-        : a.status === 'RINGING'
-          ? 'Dialing'
-          : a.status.toLowerCase().replaceAll('_', ' ')
-    return first + ' (' + label + ')'
-  })
-  const evCallback = events.findLast((e) => e.ticket === t.id && e.kind === 'callback.delivered')
-  if (evCallback) parts.push('Callback delivered')
-  return parts.length ? parts.join(' -> ') : status(t.state)
-}
+export function DualPhoneStage({
+  initialCase = 'leak',
+  initialDemo,
+  initialMode,
+  initialTicketId,
+}: {
+  initialCase?: StudyCase
+  initialDemo?: string
+  initialMode?: string
+  initialTicketId?: string
+}) {
+  const { session, send, busy, sound, phone, selectedId, selectTicket, theme, unlockJudge, lockJudge } = useDesk()
+  const [studyCase, setStudyCase] = useState<StudyCase>(initialCase)
+  const [mode, setMode] = useState<'interactive' | 'twilio'>(initialMode === 'live' ? 'twilio' : 'interactive')
 
-export function DualPhoneStage({ onOpenSwitchboard }: { onOpenSwitchboard: (ticketId?: string) => void }) {
-  const { session, send, busy, sound, phone, selectTicket, theme } = useDesk()
-  const [studyCase, setStudyCase] = useState<StudyCase>('leak')
-  const [mode, setMode] = useState<'interactive' | 'twilio'>('interactive')
-
-  // Interactive dual-phone local state synced against real Postgres tickets.
-  const [activeTicketId, setActiveTicketId] = useState<string | undefined>(undefined)
+  const [activeTicketId, setActiveTicketId] = useState<string | null | undefined>(initialTicketId)
   const [residentPhase, setResidentPhase] = useState<'idle' | 'calling' | 'ended'>('idle')
   const [residentDraft, setResidentDraft] = useState<Intake | null>(null)
   const [residentChat, setResidentChat] = useState<PhoneCaption[]>([])
@@ -123,31 +117,34 @@ export function DualPhoneStage({ onOpenSwitchboard }: { onOpenSwitchboard: (tick
   const [callbackRoundHandled, setCallbackRoundHandled] = useState(-1)
   const [arrivalPhase, setArrivalPhase] = useState<'idle' | 'active'>('idle')
 
-  // Live Twilio controls inside Left Phone when mode === 'twilio'.
+  const [judgeCode, setJudgeCode] = useState('')
+  const [judgeError, setJudgeError] = useState('')
   const [proof, setProof] = useState('')
-  const [asTech, setAsTech] = useState(true)
+  const [asTech, setAsTech] = useState(false)
   const [dialRole, setDialRole] = useState<Role>('report')
-  const [pairCode, setPairCode] = useState<{ code: string; expires: number }>()
+  const [pairCode, setPairCode] = useState<{ code: string; expires: number; inboundAtIssue: number }>()
   const [twilioResKeypad, setTwilioResKeypad] = useState(false)
   const [twilioTechKeypad, setTwilioTechKeypad] = useState(true)
   const [pairError, setPairError] = useState('')
+  const [autoTechBooted, setAutoTechBooted] = useState(false)
 
   const data = session?.data
   const config = session?.config
-  const user = session?.user
   const hasTwilio = Boolean(config && (config.browser || config.phone))
+  const judgeLocked = Boolean(config?.judgeGate && !session?.judgeUnlocked)
+  const inboundCount = data?.calls.filter((c) => c.leg === 'inbound').length ?? 0
 
-  // Bind to technician's pre-seeded open OFFERED ticket automatically on load.
   useEffect(() => {
-    if (!data || activeTicketId || residentPhase !== 'idle') return
-    if (user?.role === 'technician') {
-      const pending = data.tickets.find((t) => {
-        const a = active(t)
-        return a?.staff.id === 'jordan' && a.status === 'OFFERED'
-      })
-      if (pending) setActiveTicketId(pending.id)
-    }
-  }, [data, activeTicketId, residentPhase, user?.role])
+    if (pairCode && inboundCount > pairCode.inboundAtIssue) setPairCode(undefined)
+  }, [inboundCount, pairCode])
+
+  useEffect(() => {
+    if (data?.linked && dialRole === 'report') setDialRole('resident')
+  }, [data?.linked, dialRole])
+
+  useEffect(() => {
+    if (initialTicketId) setActiveTicketId(initialTicketId)
+  }, [initialTicketId])
 
   useEffect(() => {
     if (phone.phase === 'connecting' || phone.phase === 'ringing' || phone.phase === 'active') {
@@ -155,9 +152,26 @@ export function DualPhoneStage({ onOpenSwitchboard }: { onOpenSwitchboard: (tick
     }
   }, [phone.phase])
 
-  if (!session || !data || !config || !user) return null
+  useEffect(() => {
+    if (initialDemo === 'tech' && !autoTechBooted && session && !activeTicketId && !busy) {
+      setAutoTechBooted(true)
+      setMode('interactive')
+      void send({ kind: 'demo', scenario: 'leak', guided: true }).then((r) => {
+        setActiveTicketId(r.id)
+        setResidentPhase('ended')
+      })
+    }
+  }, [initialDemo, autoTechBooted, session, activeTicketId, busy, send])
 
-  const boundTicket = activeTicketId ? data.tickets.find((t) => t.id === activeTicketId) : undefined
+  if (!session || !data || !config) return null
+
+  const effectiveTicketId =
+    mode === 'twilio'
+      ? data.tickets.find((t) => t.channel === 'voice')?.id ?? (activeTicketId ?? selectedId)
+      : activeTicketId === null
+        ? undefined
+        : (activeTicketId ?? selectedId)
+  const boundTicket = effectiveTicketId ? data.tickets.find((t) => t.id === effectiveTicketId) : undefined
   const activeOffer = boundTicket ? active(boundTicket) : undefined
   const techDisplayName =
     activeOffer?.staff.name ??
@@ -169,7 +183,8 @@ export function DualPhoneStage({ onOpenSwitchboard }: { onOpenSwitchboard: (tick
 
   function resetStage(nextCase?: StudyCase) {
     if (nextCase) setStudyCase(nextCase)
-    setActiveTicketId(undefined)
+    setActiveTicketId(null)
+    selectTicket(undefined)
     setResidentPhase('idle')
     setResidentDraft(null)
     setResidentChat([])
@@ -192,8 +207,7 @@ export function DualPhoneStage({ onOpenSwitchboard }: { onOpenSwitchboard: (tick
     const d = res.data.draft!
     setResidentDraft(d)
     setResidentPhase('calling')
-    const initialCaption: PhoneCaption = { id: 'r-start-' + Date.now(), speaker: 'Nora', text: d.reply }
-    setResidentChat([initialCaption])
+    setResidentChat([{ id: 'r-start-' + Date.now(), speaker: 'Nora', text: d.reply }])
     if (sound) say(d.reply, sc.language)
   }
 
@@ -299,10 +313,23 @@ export function DualPhoneStage({ onOpenSwitchboard }: { onOpenSwitchboard: (tick
     }
   }
 
+  async function handleUnlockJudge(e: React.FormEvent) {
+    e.preventDefault()
+    setJudgeError('')
+    try {
+      await unlockJudge(judgeCode)
+      setJudgeCode('')
+    } catch (err) {
+      setJudgeError((err as Error).message)
+    }
+  }
+
   async function requestPin() {
     setPairError('')
+    const before = data?.calls.filter((c) => c.leg === 'inbound').length ?? 0
     try {
-      setPairCode(await request<{ code: string; expires: number }>('pair', 'POST', { role: dialRole }))
+      const issued = await request<{ code: string; expires: number }>('pair', 'POST', { role: dialRole })
+      setPairCode({ ...issued, inboundAtIssue: before })
     } catch (err) {
       setPairError((err as Error).message)
     }
@@ -313,11 +340,13 @@ export function DualPhoneStage({ onOpenSwitchboard }: { onOpenSwitchboard: (tick
   const twilioLeg = mode === 'twilio' ? phone.leg : undefined
   const residentCallFocused =
     (mode === 'interactive' && residentPhase === 'calling') ||
-    (mode === 'twilio' && (inboundVoiceCall || (['connecting', 'active'].includes(phone.phase) && (!twilioLeg || twilioLeg === 'inbound'))))
+    (mode === 'twilio' &&
+      (inboundVoiceCall || (['connecting', 'active'].includes(phone.phase) && (!twilioLeg || twilioLeg === 'inbound'))))
 
   const hasCallbackRinging =
     mode === 'interactive' &&
     !!boundTicket &&
+    boundTicket.state !== 'RESOLVED' &&
     boundTicket.callback === 'delivered' &&
     boundTicket.round > callbackRoundHandled &&
     callbackPhase === 'idle' &&
@@ -336,6 +365,65 @@ export function DualPhoneStage({ onOpenSwitchboard }: { onOpenSwitchboard: (tick
     !activeOffer.simulated &&
     techCallPhase === 'idle'
 
+  // Determine 4-step guided choreography progress + plain-English next-action instruction
+  let activeStep = 1
+  let guideText =
+    mode === 'twilio'
+      ? judgeLocked
+        ? 'Paid Twilio Voice calls require the private Judge Access Code (provided on Devpost), or try Interactive Walkthrough free.'
+        : 'Verify Turnstile below and dial Nora from your browser microphone or US phone line.'
+      : 'Choose a study case below and click Call Nora on the Left Phone to play the resident.'
+
+  if (mode === 'twilio' && residentCallFocused) {
+    activeStep = 1
+    guideText = data.intake
+      ? 'Live voice intake running: speak or use Keypad when prompted (' + data.intake.phase + ').'
+      : 'Connecting your browser microphone to Twilio Voice + Nora AI...'
+  } else if (mode === 'twilio' && phone.phase === 'ringing' && twilioLeg === 'tech') {
+    activeStep = 3
+    guideText = 'Job offer for Jordan is ringing on the Right Phone! Click Answer to hear the brief and enter ETA.'
+  } else if (mode === 'twilio' && phone.phase === 'active' && twilioLeg === 'tech') {
+    activeStep = 3
+    guideText = 'You are playing technician Jordan Lee. Press 1 to accept, then enter minutes + # (e.g. 27#).'
+  } else if (mode === 'twilio' && phone.phase === 'ringing' && (twilioLeg === 'callback' || twilioLeg === 'arrival')) {
+    activeStep = 4
+    guideText = 'Resident callback is ringing on the Left Phone! Click Answer to hear Jordan’s ETA.'
+  } else if (residentPhase === 'calling') {
+    activeStep = 1
+    guideText = 'Your turn as Resident Maya (Unit 3B): click a suggested reply chip or type below.'
+  } else if (boundTicket) {
+    if (boundTicket.triage.severity === 'P0') {
+      activeStep = 2
+      guideText = 'Policy P0 engaged: safety evacuation script delivered and on-call dispatch locked.'
+    } else if (boundTicket.state === 'DEFERRED_TO_MORNING') {
+      activeStep = 2
+      guideText = 'Policy P3 engaged: deferred to 8 AM office queue so zero on-call workers were woken.'
+    } else if (techOfferRinging) {
+      activeStep = 3
+      guideText = 'Nora finished triage! Switch roles to ' + techDisplayName + ' on the Right Phone and click Answer.'
+    } else if (techCallPhase === 'active' && activeOffer?.status === 'OFFERED') {
+      activeStep = 3
+      guideText =
+        techStep === 'decision'
+          ? 'Acting as ' + techDisplayName + ': press Keypad 1 to accept the job, or 2 to decline and escalate.'
+          : 'Enter ETA minutes on ' + techDisplayName + '’s keypad followed by # (for example 2 7 #).'
+    } else if (boundTicket.state === 'MANAGER_HANDLING') {
+      activeStep = 3
+      guideText = 'Team techs unavailable: act as Manager Dana Reed on the Right Phone and click Approve Acme Plumbing.'
+    } else if (hasCallbackRinging || hasArrivalRinging || callbackPhase === 'active' || arrivalPhase === 'active') {
+      activeStep = 4
+      guideText = hasCallbackRinging || hasArrivalRinging
+        ? 'Dispatch confirmed! Click Answer on the Left Resident Phone to hear the return call.'
+        : 'Confirm the callback or press Keypad 1 if arrived / 2 to re-dispatch.'
+    } else if (boundTicket.callback === 'delivered' || boundTicket.state === 'RESOLVED') {
+      activeStep = 4
+      guideText = 'End-to-end orchestration complete! Inspect rules & transcripts below, or try another scenario.'
+    } else {
+      activeStep = 2
+      guideText = 'Deterministic dispatch cascade is evaluating eligible on-call staff...'
+    }
+  }
+
   // Determine Left Phone UI props
   let leftCallState: 'idle' | 'ringing' | 'active' | 'ended' = 'idle'
   let leftOrbState: OrbState = 'idle'
@@ -353,8 +441,8 @@ export function DualPhoneStage({ onOpenSwitchboard }: { onOpenSwitchboard: (tick
     if (liveResidentRinging) {
       leftCallState = 'ringing'
       leftOrbState = 'ringing'
-      leftOrbLabel = twilioLeg === 'arrival' ? 'Arrival check' : 'Nightjar Callback'
-      leftSubLabel = 'Incoming Twilio call'
+      leftOrbLabel = twilioLeg === 'arrival' ? 'Arrival check' : 'Resident update'
+      leftSubLabel = twilioLeg === 'arrival' ? 'Arrival check' : 'Resident update'
       leftAlert = {
         badge: 'LIVE TWILIO',
         title: twilioLeg === 'arrival' ? 'Arrival verification call' : 'Resident ETA callback',
@@ -364,38 +452,114 @@ export function DualPhoneStage({ onOpenSwitchboard }: { onOpenSwitchboard: (tick
     } else if (liveResidentActive || phone.phase === 'connecting') {
       leftCallState = 'active'
       leftOrbState = phone.phase === 'connecting' ? 'connecting' : 'speaking'
-      leftOrbLabel = phone.phase === 'connecting' ? 'Connecting Twilio' : twilioLeg === 'callback' ? 'Callback active' : 'Nora live'
-      leftSubLabel = data.intake ? 'Live AI Voice Intake' : 'Twilio Voice Active'
-      if (data.intake?.transcript?.length) {
-        leftCaptions = data.intake.transcript.map((l, i) => ({
-          id: i + ':' + l.at + ':' + l.speaker,
-          speaker: l.speaker,
-          text: l.text,
-        }))
+      leftOrbLabel =
+        phone.phase === 'connecting'
+          ? 'Connecting Twilio'
+          : twilioLeg === 'callback'
+            ? 'Resident update'
+            : data.intake?.phase === 'consent' || data.intake?.phase === 'tech'
+              ? 'Keypad confirmation'
+              : data.intake?.phase === 'confirm'
+                ? 'Check the address'
+                : 'Taking a report'
+      leftSubLabel = data.linked
+        ? 'Phone linked · Twilio Live'
+        : data.intake
+          ? 'Maple Court / Twilio Live'
+          : 'Twilio Voice Active'
+      if (data.intake) {
+        leftAlert = {
+          badge: leftOrbLabel,
+          title: 'Current prompt',
+          subtitle: data.intake.reply,
+          tone: 'amber',
+        }
+        if (data.intake.transcript?.length) {
+          leftCaptions = data.intake.transcript.map((l, i) => ({
+            id: i + ':' + l.at + ':' + l.speaker,
+            speaker: l.speaker,
+            text: l.text,
+          }))
+        }
       }
-    } else if (boundTicket || data.tickets.find((t) => t.channel === 'voice')) {
-      const vt = boundTicket ?? data.tickets.find((t) => t.channel === 'voice')!
+    } else if (data.linked && !data.tickets.some((t) => t.channel === 'voice')) {
+      leftCallState = 'idle'
+      leftOrbState = 'connecting'
+      leftOrbLabel = 'Phone linked'
+      leftSubLabel = 'Live PSTN Call Paired'
+      leftAlert = {
+        badge: 'PHONE LINKED',
+        title: 'Phone linked to this screen',
+        subtitle: 'Complete the call on your phone keypad to see live dispatch here.',
+        tone: 'emerald',
+      }
+    } else if (boundTicket && boundTicket.channel === 'voice') {
       leftCallState = 'ended'
       leftOrbState = 'ended'
       leftOrbLabel = 'Call complete'
-      leftSubLabel = 'Ticket #' + vt.ref + ' · ' + status(vt.state)
+      leftSubLabel = 'Ticket #' + boundTicket.ref + ' · ' + status(boundTicket.state)
       leftAlert = {
-        badge: '#' + vt.ref,
-        title: describeIssue(vt.triage.inputs) + ' · Unit ' + vt.unit,
-        subtitle: vt.consent ? 'Stay on screen for Twilio return calls.' : 'Return calls disabled.',
-        tone: 'neutral',
+        badge: '#' + boundTicket.ref,
+        title: describeIssue(boundTicket.triage.inputs) + ' · Unit ' + boundTicket.unit,
+        subtitle: boundTicket.consent ? 'Stay on screen for Twilio return calls.' : 'Return calls disabled.',
+        tone: boundTicket.callback === 'delivered' ? 'emerald' : 'neutral',
+      }
+    } else if (judgeLocked) {
+      leftAlert = {
+        badge: 'JUDGE PASSCODE',
+        title: 'Live Twilio + OpenAI Gate',
+        subtitle: 'Enter your private Judge Access Code to unlock real microphone and phone calling.',
+        tone: 'amber',
       }
     } else {
       leftAlert = {
         badge: config.voice.toUpperCase(),
         title: 'Live browser or phone call',
-        subtitle: 'Verify below and call Nora directly using real Twilio Voice SDK audio.',
+        subtitle: 'Verify Turnstile below to speak directly with Nora over Twilio Voice.',
         tone: 'amber',
       }
     }
 
     if (leftCallState === 'idle' || leftCallState === 'ended') {
-      leftFooter = (
+      leftFooter = judgeLocked ? (
+        <form onSubmit={(e) => void handleUnlockJudge(e)} className="space-y-2.5 pt-1 text-left">
+          <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-3">
+            <label htmlFor="judge-code-input" className="block text-xs font-semibold text-[var(--ink)]">
+              Judge access code
+            </label>
+            <input
+              id="judge-code-input"
+              type="password"
+              required
+              autoComplete="off"
+              placeholder="Enter Devpost passcode"
+              value={judgeCode}
+              onChange={(e) => setJudgeCode(e.target.value)}
+              className="h-10 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-sm text-[var(--ink)]"
+            />
+            {judgeError && (
+              <p role="alert" className="m-0 text-xs font-medium text-[var(--crimson)]">
+                {judgeError}
+              </p>
+            )}
+            <button
+              type="submit"
+              disabled={busy || !judgeCode.trim()}
+              className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] disabled:opacity-50"
+            >
+              <KeyRound size={14} aria-hidden="true" />
+              <span>Unlock live calls</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMode('interactive')}
+            className="inline-flex h-9 w-full items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface-hover)]"
+          >
+            Try free Interactive Walkthrough instead
+          </button>
+        </form>
+      ) : (
         <div className="space-y-2.5 pt-1">
           {phone.phase === 'ready' && (
             <button
@@ -403,68 +567,97 @@ export function DualPhoneStage({ onOpenSwitchboard }: { onOpenSwitchboard: (tick
               onClick={() => phone.disconnect()}
               className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-hover)]"
             >
-              Disconnect browser line
+              Disconnect
             </button>
           )}
-          {config.browser && config.siteKey && (
+          {config.browser && config.siteKey && !data.linked && !pairCode && (
             <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-3 text-left">
-              <label className="flex items-start gap-2 text-xs text-[var(--ink)]">
-                <input
-                  type="checkbox"
-                  checked={asTech}
-                  onChange={(e) => setAsTech(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
-                />
-                <span>Also receive Jordan’s technician offer on the Right Phone</span>
-              </label>
+              {dialRole === 'report' &&
+                (config.callbacks ? (
+                  <label className="flex items-start gap-2 text-xs text-[var(--ink)]">
+                    <input
+                      type="checkbox"
+                      checked={asTech}
+                      onChange={(e) => setAsTech(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
+                    />
+                    <span>Be the technician. Receive Jordan’s AI job offer in this browser.</span>
+                  </label>
+                ) : (
+                  <p className="m-0 text-xs text-[var(--ink-muted)]">Demo callbacks are paused.</p>
+                ))}
               <Verification siteKey={config.siteKey} theme={theme} verified={setProof} />
               <button
                 type="button"
                 disabled={!proof || busy}
-                onClick={() => void phone.start(proof, asTech && config.callbacks, 'report')}
+                onClick={() => void phone.start(proof, asTech && config.callbacks && dialRole === 'report', dialRole)}
                 className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] disabled:opacity-50"
               >
                 <Phone size={14} aria-hidden="true" />
-                <span>Call Nora from browser</span>
+                <span>Call from your browser</span>
               </button>
             </div>
           )}
           {config.phone && (
-            <div className="space-y-2 text-center">
-              <div className="flex items-center justify-center gap-2">
-                <label className="sr-only" htmlFor="pair-role-select">Phone call role</label>
+            <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-3 text-left">
+              <p className="m-0 text-xs text-[var(--ink-muted)]">
+                Call US line{' '}
+                <a className="num font-semibold text-[var(--accent)] underline" href={'tel:' + config.phone}>
+                  {config.phone}
+                </a>
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor="pair-role-select" className="sr-only">
+                  Call as
+                </label>
                 <select
                   id="pair-role-select"
+                  aria-label="Call as"
                   value={dialRole}
+                  disabled={busy}
                   onChange={(e) => setDialRole(e.target.value as Role)}
-                  className="h-9 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2 text-xs text-[var(--ink)]"
+                  className="h-9 min-w-0 flex-1 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2 text-xs text-[var(--ink)]"
                 >
-                  <option value="report">Resident report</option>
-                  <option value="resident">Status check</option>
-                  <option value="technician">Jordan job control</option>
-                  <option value="manager">Manager brief</option>
+                  {!data.linked && <option value="report">Resident · New report</option>}
+                  <option value="resident">Resident · Check status</option>
+                  <option value="technician">Jordan · Manage a job</option>
+                  <option value="manager">Manager · Brief &amp; approvals</option>
                 </select>
                 <button
                   type="button"
+                  disabled={busy}
                   onClick={() => void requestPin()}
                   className="inline-flex h-9 items-center rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-hover)]"
                 >
-                  Get phone PIN
+                  Follow a phone call on this screen
                 </button>
               </div>
               {pairCode && (
-                <p className="num m-0 rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] py-1.5 text-sm font-bold text-[var(--accent)]">
-                  Dial {config.phone} · PIN {pairCode.code.slice(0, 4)} {pairCode.code.slice(4)}
-                </p>
+                <div role="status" className="phonecode rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] p-2.5 text-center">
+                  <b className="block text-[11px] font-semibold text-[var(--ink)]">Dial and enter code on keypad</b>
+                  <strong className="num block text-lg font-bold tracking-wider text-[var(--accent)]">
+                    {pairCode.code.slice(0, 4)} {pairCode.code.slice(4)}
+                  </strong>
+                </div>
               )}
-              {pairError && <p className="m-0 text-xs text-[var(--crimson)]">{pairError}</p>}
+              {pairError && <p role="alert" className="m-0 text-xs text-[var(--crimson)]">{pairError}</p>}
             </div>
+          )}
+          {config.judgeGate && session.judgeUnlocked && (
+            <button
+              type="button"
+              onClick={() => void lockJudge()}
+              className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface)] text-xs text-[var(--ink-muted)] hover:text-[var(--ink)]"
+            >
+              <Lock size={12} aria-hidden="true" />
+              <span>Lock judge access</span>
+            </button>
           )}
         </div>
       )
     }
   } else {
-    // Interactive Dual-Phone Mode (Left Phone)
+    // Interactive Walkthrough Mode (Left Phone)
     if (residentPhase === 'calling') {
       leftCallState = 'active'
       leftOrbState = 'speaking'
@@ -629,7 +822,7 @@ export function DualPhoneStage({ onOpenSwitchboard }: { onOpenSwitchboard: (tick
     if (phone.phase === 'ringing' && twilioLeg === 'tech') {
       rightCallState = 'ringing'
       rightOrbState = 'ringing'
-      rightOrbLabel = 'Incoming Twilio offer'
+      rightOrbLabel = 'Job offer for Jordan'
       rightSubLabel = 'Job offer for Jordan'
       rightAlert = {
         badge: 'LIVE TWILIO RING',
@@ -638,7 +831,7 @@ export function DualPhoneStage({ onOpenSwitchboard }: { onOpenSwitchboard: (tick
         tone: 'amber',
       }
     } else if (phone.phase === 'active' && twilioLeg === 'tech') {
-      const vt = boundTicket ?? data.tickets.find((t) => t.channel === 'voice')
+      const vt = boundTicket
       rightCallState = 'active'
       rightOrbState = 'speaking'
       rightOrbLabel = 'Nora · Dispatch'
@@ -665,7 +858,7 @@ export function DualPhoneStage({ onOpenSwitchboard }: { onOpenSwitchboard: (tick
       rightAlert = {
         badge: 'STANDBY',
         title: 'Waiting for P1 dispatch offer',
-        subtitle: 'Keep "Receive technician offer" checked when dialing Nora.',
+        subtitle: 'Check "Be the technician" on the Left Phone when testing solo.',
         tone: 'neutral',
       }
     }
@@ -817,13 +1010,74 @@ export function DualPhoneStage({ onOpenSwitchboard }: { onOpenSwitchboard: (tick
   }
 
   return (
-    <div className="space-y-6">
-      {/* Study Case Selector & Mode Toggle */}
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
-        <div className="space-y-1.5">
-          <span className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-            Study case selector
-          </span>
+    <div className="space-y-5">
+      {/* Top 4-Step Choreography Strip & Mode Selector */}
+      <section className="space-y-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+          <ol aria-label="Call choreography steps" className="m-0 flex flex-wrap items-center gap-2 p-0 text-xs list-none">
+            {[
+              [1, '1. Resident call'],
+              [2, '2. Policy rules'],
+              [3, '3. Tech offer & ETA'],
+              [4, '4. Resident callback'],
+            ].map(([stepNum, title]) => {
+              const num = Number(stepNum)
+              const current = activeStep === num
+              const done = activeStep > num
+              return (
+                <li
+                  key={title}
+                  className={
+                    'num inline-flex items-center gap-1 rounded-md border px-2.5 py-1 font-semibold ' +
+                    (current
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : done
+                        ? 'border-[var(--emerald-border)] bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                        : 'border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--ink-muted)]')
+                  }
+                >
+                  <span>{title}</span>
+                </li>
+              )
+            })}
+          </ol>
+
+          <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-1">
+            <button
+              type="button"
+              aria-pressed={mode === 'interactive'}
+              onClick={() => setMode('interactive')}
+              className={
+                'h-9 rounded-md px-3 text-xs font-semibold ' +
+                (mode === 'interactive'
+                  ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                  : 'text-[var(--ink-muted)] hover:text-[var(--ink)]')
+              }
+            >
+              Interactive Walkthrough
+            </button>
+            <button
+              type="button"
+              disabled={!hasTwilio}
+              aria-pressed={mode === 'twilio'}
+              onClick={() => setMode('twilio')}
+              className={
+                'h-9 rounded-md px-3 text-xs font-semibold disabled:opacity-50 ' +
+                (mode === 'twilio'
+                  ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                  : 'text-[var(--ink-muted)] hover:text-[var(--ink)]')
+              }
+            >
+              {hasTwilio ? 'Live Twilio Voice' : 'Twilio offline'}
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p role="status" className="m-0 text-sm font-medium text-[var(--ink)]">
+            {guideText}
+          </p>
+
           <div className="flex flex-wrap gap-2">
             {STUDY_CASES.map((sc) => {
               const selected = studyCase === sc.id
@@ -835,7 +1089,7 @@ export function DualPhoneStage({ onOpenSwitchboard }: { onOpenSwitchboard: (tick
                   aria-pressed={selected}
                   onClick={() => resetStage(sc.id)}
                   className={
-                    'inline-flex h-9 items-center gap-1.5 rounded-md border px-3 text-xs font-semibold ' +
+                    'inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold disabled:opacity-50 ' +
                     (selected
                       ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--ink)]'
                       : 'border-[var(--border-strong)] bg-[var(--surface)] text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]')
@@ -853,36 +1107,6 @@ export function DualPhoneStage({ onOpenSwitchboard }: { onOpenSwitchboard: (tick
               )
             })}
           </div>
-        </div>
-
-        <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-1">
-          <button
-            type="button"
-            aria-pressed={mode === 'interactive'}
-            onClick={() => setMode('interactive')}
-            className={
-              'h-9 rounded-md px-3 text-xs font-semibold ' +
-              (mode === 'interactive'
-                ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
-                : 'text-[var(--ink-muted)] hover:text-[var(--ink)]')
-            }
-          >
-            Interactive Dual-Phone
-          </button>
-          <button
-            type="button"
-            disabled={!hasTwilio}
-            aria-pressed={mode === 'twilio'}
-            onClick={() => setMode('twilio')}
-            className={
-              'h-9 rounded-md px-3 text-xs font-semibold disabled:opacity-50 ' +
-              (mode === 'twilio'
-                ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
-                : 'text-[var(--ink-muted)] hover:text-[var(--ink)]')
-            }
-          >
-            {hasTwilio ? 'Live Twilio Voice' : 'Twilio offline'}
-          </button>
         </div>
       </section>
 
@@ -1063,31 +1287,7 @@ export function DualPhoneStage({ onOpenSwitchboard }: { onOpenSwitchboard: (tick
         </div>
       )}
 
-      {/* Deterministic Audit Strip at Bottom */}
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-xs">
-        <div className="flex flex-wrap items-center gap-2 text-[var(--ink-muted)]">
-          <Users size={14} className="text-[var(--accent)]" aria-hidden="true" />
-          <span className="num font-semibold text-[var(--ink)]">
-            {boundTicket
-              ? 'Matched rules ' + boundTicket.triage.matchedRules.join(' + ')
-              : 'Policy ' + config.ruleVersion}
-          </span>
-          <span>·</span>
-          <span>{buildStaffTrail(boundTicket, data.events)}</span>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            if (boundTicket) selectTicket(boundTicket.id)
-            onOpenSwitchboard(boundTicket?.id)
-          }}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 font-semibold text-[var(--ink)] hover:bg-[var(--surface-hover)]"
-        >
-          <span>Inspect in Switchboard</span>
-          <ArrowRight size={13} aria-hidden="true" />
-        </button>
-      </section>
+      <LiveDispatchPanel ticket={boundTicket} studyCase={studyCase} />
     </div>
   )
 }

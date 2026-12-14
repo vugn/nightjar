@@ -13,7 +13,7 @@ const envSchema = z.object({
   DATABASE_URL: z.string().default(''),
   PUBLIC_URL: z.string().default(''),
   VOICE_PUBLIC_URL: z.string().default(''),
-  BETTER_AUTH_SECRET: z.string().default(''),
+  JUDGE_ACCESS_CODE: z.string().default(''),
   TWILIO_ACCOUNT_SID: z.string().default(''),
   TWILIO_AUTH_TOKEN: z.string().default(''),
   TWILIO_PHONE_NUMBER: z.string().default(''),

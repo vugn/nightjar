@@ -1,5 +1,10 @@
+import { Suspense } from 'react'
 import { DeskView } from '../../../components/DeskView.tsx'
 
 export default function DeskPage() {
-  return <DeskView />
+  return (
+    <Suspense fallback={null}>
+      <DeskView />
+    </Suspense>
+  )
 }

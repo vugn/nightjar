@@ -25,7 +25,7 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     '/**': ['../../config/*.yaml', '../../packages/db/migrations/*.sql'],
   },
-  serverExternalPackages: ['pg', 'twilio', 'openai', 'twilio-agent-connect', 'better-auth'],
+  serverExternalPackages: ['pg', 'twilio', 'openai', 'twilio-agent-connect'],
   turbopack: {
     root: repoRoot,
   },

@@ -120,6 +120,8 @@ test('browser resident → Agent Connect → private offer → confirmed ETA →
       TWILIO_TWIML_APP_SID: env.TWILIO_TWIML_APP_SID,
       TURNSTILE_SITE_KEY: env.TURNSTILE_SITE_KEY,
       TURNSTILE_SECRET_KEY: env.TURNSTILE_SECRET_KEY,
+      OPEN_AI_UNUSED: '1',
+      JUDGE_ACCESS_CODE: 'TEST-JUDGE-42',
       OPENAI_API_KEY: 'unused',
       DEMO_CALLBACKS_ENABLED: 'true',
       REQUIRE_WORKER_HEARTBEAT: 'true',
@@ -211,16 +213,14 @@ test('browser resident → Agent Connect → private offer → confirmed ETA →
     })
 
     const press = (name: string) => page.getByRole('button', { name, exact: true }).click()
-    await page.goto(proxy.url + '/sign-in')
-    await press('Sign in as Dana')
-    await page.waitForURL('**/desk')
-    await page.getByRole('link', { name: 'Ticket log' }).first().click()
-    await press('Clear session')
-    await press('Delete session')
-    await expect(page.getByText('No tickets yet')).toBeVisible()
-    await page.getByRole('link', { name: 'Live Demo' }).first().click()
-    await press('Switchboard')
-    await press('Try a call')
+    await page.goto(proxy.url + '/desk')
+    await press('Live Twilio Voice')
+    await expect(page.getByLabel('Judge access code')).toBeVisible()
+    await page.getByLabel('Judge access code').fill('WRONG-CODE')
+    await press('Unlock live calls')
+    await expect(page.getByRole('alert').filter({ hasText: 'Invalid judge access code.' })).toBeVisible()
+    await page.getByLabel('Judge access code').fill('TEST-JUDGE-42')
+    await press('Unlock live calls')
     await expect(page.getByRole('alert').filter({ hasText: 'Verification unavailable' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Call from your browser' })).toBeDisabled()
     await page.screenshot({ path: info.outputPath('voice-verification.png') })
@@ -291,20 +291,20 @@ test('browser resident → Agent Connect → private offer → confirmed ETA →
         },
       })
     report('Water is dripping through the ceiling by an outlet in 3B.', 'first')
-    await expect(page.locator('h1')).toHaveText('Check the address')
-    await expect(page.locator('.transcript')).toContainText(
+    await expect(page.getByText('Check the address').first()).toBeVisible()
+    await expect(page.locator('.transcript').first()).toContainText(
       'Water is dripping through the ceiling by an outlet in 3B.',
     )
-    await expect(page.locator('.offer')).toContainText('42 Elm Street')
+    await expect(page.locator('.intake-prompt')).toContainText('42 Elm Street')
     report('Yes', 'second')
     await closed
     expect(await post('/voice/finish/gpt-live')).toContain('consent/0')
-    await expect(page.locator('h1')).toHaveText('Keypad confirmation')
+    await expect(page.getByText('Keypad confirmation').first()).toBeVisible()
     await press('Mute')
     await expect(page.locator('body')).toHaveAttribute('data-muted', 'true')
     await press('Unmute')
     const digits = async (value: string) => {
-      for (const digit of value) await press(digit)
+      for (const digit of value) await press('Keypad ' + digit)
       const entry = await page.locator('body').evaluate((el) => {
         const d = el.dataset.digits
         delete el.dataset.digits
@@ -317,7 +317,7 @@ test('browser resident → Agent Connect → private offer → confirmed ETA →
     await expect(page.locator('.intake-prompt')).toBeInViewport({ ratio: 0.95 })
     await page.screenshot({ path: info.outputPath('voice-consent.png'), fullPage: true })
     expect(await post('/voice/ivr/consent/0', 1, await digits('1'))).toContain('1042')
-    await press('Hang up')
+    await page.getByRole('button', { name: /Hang up on/ }).click()
     await post('/voice/status', 1, { CallStatus: 'completed' })
     const answer = async (n: number) => {
       await expect.poll(() => requests.length, { timeout: 14000 }).toBe(n)
@@ -325,16 +325,16 @@ test('browser resident → Agent Connect → private offer → confirmed ETA →
       expect(opts.to).toBe(from.target)
       expect(opts.machineDetection).toBeUndefined()
       await page.evaluate(() => window.dispatchEvent(new Event('test-ring')))
-      await expect(page.getByRole('button', { name: 'Answer' })).toBeVisible()
-      await expect(page.locator('.phonebar')).toContainText(
-        n === 1 ? 'Job offer for Jordan' : 'Resident update',
-      )
+      const phoneLabel = n === 1 ? 'TECHNICIAN PHONE' : 'RESIDENT PHONE'
+      const ansBtn = page.getByRole('button', { name: new RegExp('Answer call on ' + phoneLabel) })
+      await expect(ansBtn).toBeVisible()
+      await expect(page.getByText(n === 1 ? 'Job offer for Jordan' : 'Resident update').first()).toBeVisible()
       await expect(page.locator('.direct')).toHaveCount(0)
       await page.screenshot({ path: info.outputPath('voice-ring-' + n + '.png'), fullPage: true })
-      await press('Answer')
+      await ansBtn.click()
       const base = opts.url!.slice(0, -6)
       const hangup = async () => {
-        await press('Hang up')
+        await page.getByRole('button', { name: new RegExp('Hang up on ' + phoneLabel) }).click()
         await post(opts.statusCallback!, n + 1, { CallStatus: 'completed', SequenceNumber: '3' })
       }
       return {
@@ -344,11 +344,10 @@ test('browser resident → Agent Connect → private offer → confirmed ETA →
       }
     }
     const tech = await answer(1)
-    await expect(page.locator('.transcript')).toContainText(
+    await expect(page.locator('.transcript').last()).toContainText(
       'Water is dripping through the ceiling by an outlet in 3B.',
     )
     expect(tech.body).toContain('3B')
-    await press('Keypad')
     expect(await tech.enter('decision', '1')).toContain('How many minutes')
     expect(await tech.enter('eta', '27#')).toContain('27 minutes')
     expect(await tech.enter('confirm', '1')).toContain('arrival time is confirmed')
@@ -358,11 +357,11 @@ test('browser resident → Agent Connect → private offer → confirmed ETA →
     expect(resident.body).toContain('27 minutes')
     await resident.hangup()
     await expect(page.locator('.timeline')).toContainText('Resident callback completed')
-    await expect(page.locator('.transcript')).toContainText('27 minutes')
-    await expect(page.locator('.transcript')).toContainText('Jordan accepted')
+    await expect(page.locator('.transcript').last()).toContainText('27 minutes')
+    await expect(page.locator('.transcript').last()).toContainText('Jordan accepted')
     await expect(page.locator('.staff.accepted')).toContainText('27 min')
     await press('Disconnect')
-    await expect(page.locator('.phonebar')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Disconnect', exact: true })).toHaveCount(0)
     expect(await store.tickets((await voice.calls.get(sid(1)))!.scope)).toHaveLength(1)
     expect(requests).toHaveLength(2)
   } finally {

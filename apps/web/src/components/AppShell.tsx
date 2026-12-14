@@ -2,13 +2,13 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { LogOut, Moon, Phone, Sun, Volume2, VolumeX } from 'lucide-react'
+import { Moon, Sun, Volume2, VolumeX } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { hush, say } from '../lib/client-api.ts'
 import { useDesk } from './DeskProvider.tsx'
 
 const navItems = [
-  { href: '/desk', label: 'Live Demo' },
+  { href: '/desk', label: 'Live Stage' },
   { href: '/tickets', label: 'Ticket log' },
   { href: '/roster', label: 'Roster' },
   { href: '/how-it-works', label: 'How it works' },
@@ -28,9 +28,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     connection,
     warning,
     setWarning,
-    openCallDialog,
-    deskTab,
-    signOut,
     name,
   } = useDesk()
   const [speechCapable, setSpeechCapable] = useState(false)
@@ -60,21 +57,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         ) : (
           <p role="status" className="m-0 text-sm text-[var(--ink-muted)]">
-            Opening the night desk...
+            Opening Live Stage...
           </p>
         )}
       </div>
     )
   }
 
-  const { user } = session
-  const roleLabel =
-    user.role === 'admin'
-      ? 'Admin · ' + user.name
-      : user.role === 'technician'
-        ? 'Tech · ' + user.name
-        : 'Resident · Unit ' + (user.unit || '3B')
-  const hideBarOnStage = pathname === '/desk' && deskTab === 'stage'
+  const { config } = session
+  const modeLabel = config.voice !== 'off' ? 'Twilio Live' : 'Interactive Demo'
+  const hideBar = pathname === '/desk'
 
   return (
     <div className="min-h-screen bg-[var(--canvas)] text-[var(--ink)]">
@@ -82,7 +74,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="mx-auto flex h-14 max-w-[1344px] items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <Link
-              href="/desk"
+              href="/"
               className="flex shrink-0 items-center gap-2 text-base font-bold tracking-tight text-[var(--ink)] no-underline"
             >
               <svg
@@ -96,7 +88,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <span>Nightjar</span>
             </Link>
             <span className="hidden truncate rounded border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--ink)] sm:inline-block">
-              {roleLabel}
+              {modeLabel}
             </span>
           </div>
 
@@ -135,14 +127,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             {speechCapable && (
               <button
                 type="button"
-                title={sound ? 'Mute demo audio' : 'Enable demo audio'}
+                title={sound ? 'Mute voice audio' : 'Enable browser voice audio'}
                 aria-pressed={sound}
                 aria-label="Demo audio"
                 disabled={onCall}
                 onClick={() => {
                   if (sound) hush()
                   else {
-                    const fallback = session.samples[name]?.events.at(-1)?.text ?? 'Demo audio enabled'
+                    const fallback = session.samples[name]?.events.at(-1)?.text ?? 'Browser voice audio enabled'
                     say(fallback, name === 'spanish' ? 'es' : 'en')
                   }
                   setSound(!sound)
@@ -152,24 +144,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {sound ? <Volume2 size={16} aria-hidden="true" /> : <VolumeX size={16} aria-hidden="true" />}
               </button>
             )}
-            <button
-              type="button"
-              onClick={openCallDialog}
-              disabled={onCall}
-              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md bg-[var(--accent)] px-2.5 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] disabled:opacity-50 sm:h-9 sm:px-3.5 sm:text-sm"
-            >
-              <Phone size={14} fill="currentColor" aria-hidden="true" />
-              <span>Try a call</span>
-            </button>
-            <button
-              type="button"
-              aria-label="Sign out"
-              onClick={() => void signOut()}
-              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-hover)] sm:h-9 sm:px-3"
-            >
-              <LogOut size={13} aria-hidden="true" />
-              <span className="hidden sm:inline">Sign out</span>
-            </button>
           </div>
         </div>
         <nav
@@ -198,7 +172,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
 
       <main className="mx-auto max-w-[1344px] px-4 py-6 sm:px-6">
-        {!hideBarOnStage && phone.bar}
+        {!hideBar && phone.bar}
         {phone.error && (
           <p
             role="alert"

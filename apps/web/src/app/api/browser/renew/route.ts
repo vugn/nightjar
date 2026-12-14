@@ -2,7 +2,14 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { browserOn } from '../../../../../../../packages/core/env.ts'
 import { browserToken, callbacks, validRenewal } from '../../../../../../../packages/core/security.ts'
-import { enforceRateLimit, guardRequest, handleError, ipKey, requireAuth, requireScope } from '../../../../lib/http.ts'
+import {
+  enforceRateLimit,
+  guardRequest,
+  handleError,
+  ipKey,
+  requireJudgeAccess,
+  requireScope,
+} from '../../../../lib/http.ts'
 import { getRuntime } from '../../../../lib/runtime.ts'
 
 export const runtime = 'nodejs'
@@ -13,9 +20,9 @@ export async function POST(req: NextRequest) {
   const blocked = guardRequest(req, rt)
   if (blocked) return blocked
   try {
-    const user = await requireAuth(req, rt)
     await enforceRateLimit(rt.store, 'api:' + ipKey(req, rt), 240)
-    const scope = await requireScope(req, rt.store, user.id)
+    const scope = await requireScope(req, rt.store)
+    requireJudgeAccess(req, rt, scope)
     const row = await rt.store.scope(scope)
     await enforceRateLimit(rt.store, 'refresh:' + scope, 3)
     const { until, key } = z

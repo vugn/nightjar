@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest'
 import { NextRequest } from 'next/server'
-import { DEMO_ACCOUNTS, type DemoRole } from '../packages/core/auth.ts'
 import { environment } from '../packages/core/env.ts'
 import { initial, turn } from '../packages/core/intake.ts'
 import { snapshot } from '../packages/core/snapshot.ts'
@@ -32,7 +31,8 @@ let replayRoute: typeof import('../apps/web/src/app/api/replay/[id]/route.ts')
 let eventsRoute: typeof import('../apps/web/src/app/api/events/route.ts')
 let browserRoute: typeof import('../apps/web/src/app/api/browser/route.ts')
 let healthRoute: typeof import('../apps/web/src/app/health/route.ts')
-let authRoute: typeof import('../apps/web/src/app/api/auth/[...all]/route.ts')
+let accessRoute: typeof import('../apps/web/src/app/api/access/route.ts')
+let pairRoute: typeof import('../apps/web/src/app/api/pair/route.ts')
 let rosterRoute: typeof import('../apps/web/src/app/api/roster/route.ts')
 
 beforeAll(async () => {
@@ -49,7 +49,8 @@ beforeAll(async () => {
   eventsRoute = await import('../apps/web/src/app/api/events/route.ts')
   browserRoute = await import('../apps/web/src/app/api/browser/route.ts')
   healthRoute = await import('../apps/web/src/app/health/route.ts')
-  authRoute = await import('../apps/web/src/app/api/auth/[...all]/route.ts')
+  accessRoute = await import('../apps/web/src/app/api/access/route.ts')
+  pairRoute = await import('../apps/web/src/app/api/pair/route.ts')
   rosterRoute = await import('../apps/web/src/app/api/roster/route.ts')
 })
 
@@ -221,26 +222,12 @@ it('delivers PostgreSQL LISTEN/NOTIFY events across separate database connection
 
 const scopeOf = (cookie: string) => cookie.match(/nightjar=([a-f0-9]{40})/)![1]!
 
-async function createWebSession(role: DemoRole = 'admin', opts: { empty?: boolean } = { empty: true }) {
-  const demo = DEMO_ACCOUNTS.find((a) => a.role === role)!
-  const signInRes = await webRuntime.auth.api.signInEmail({
-    body: { email: demo.email, password: demo.password },
-    asResponse: true,
-  })
-  expect(signInRes.status).toBe(200)
-  const setCookies = signInRes.headers.getSetCookie()
-  const authPair = setCookies.find((c) => /session_token=/.test(c))?.split(';', 1)[0]
-  expect(authPair).toBeDefined()
-  const emptyCookie = opts.empty ? '; nightjar_empty=1' : ''
-  const res = await sessionRoute.GET(
-    new NextRequest('http://localhost:80/api/session', {
-      headers: { cookie: authPair! + emptyCookie },
-    }),
-  )
+async function createWebSession() {
+  const res = await sessionRoute.GET(new NextRequest('http://localhost:80/api/session'))
   expect(res.status).toBe(200)
   const rawCookie = res.cookies.get('nightjar')?.value
   expect(rawCookie).toMatch(/^[a-f0-9]{40}$/)
-  return authPair! + '; nightjar=' + rawCookie
+  return 'nightjar=' + rawCookie
 }
 
 function postCommand(cookie: string, payload: unknown, key = uid(), origin = 'http://localhost:80') {
@@ -261,11 +248,7 @@ function postCommand(cookie: string, payload: unknown, key = uid(), origin = 'ht
 }
 
 it('separates three simultaneous guests and replays idempotent commands', async () => {
-  const guests = await Promise.all([
-    createWebSession('admin'),
-    createWebSession('resident'),
-    createWebSession('technician'),
-  ])
+  const guests = await Promise.all([createWebSession(), createWebSession(), createWebSession()])
   const req = { kind: 'demo', scenario: 'leak', guided: true }
   const result = await Promise.all(guests.map((cookie) => postCommand(cookie, req, 'same_command_key')))
   expect(result.every((r) => r.status === 200)).toBe(true)
@@ -370,8 +353,8 @@ it('blocks session deletion during an active voice leg', async () => {
 })
 
 it('rechecks stored decisions without writing events and exports a scoped handoff', async () => {
-  const cookie = await createWebSession('admin')
-  const other = await createWebSession('resident')
+  const cookie = await createWebSession()
+  const other = await createWebSession()
   const create = async (scenario: string) =>
     (await (await postCommand(cookie, { kind: 'demo', scenario, guided: false })).json()).id as string
   const id = await create('routine')
@@ -525,71 +508,13 @@ it('uses the persisted offer deadline even when a late response beats the worker
   }
 })
 
-it('enforces auth-only access, disables public sign-up, seeds role workspaces, and wires admin roster edits into dispatch', async () => {
-  expect((await sessionRoute.GET(new NextRequest('http://localhost:80/api/session'))).status).toBe(401)
-  expect((await postCommand('', { kind: 'demo', scenario: 'leak', guided: true })).status).toBe(401)
-  expect((await rosterRoute.GET(new NextRequest('http://localhost:80/api/roster'))).status).toBe(401)
-
-  const signUpRes = await authRoute.POST(
-    new NextRequest('http://localhost:80/api/auth/sign-up/email', {
-      method: 'POST',
-      headers: {
-        origin: 'http://localhost:80',
-        host: 'localhost:80',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({ email: 'stranger@nightjar.demo', password: 'Password123!', name: 'Stranger' }),
-    }),
-  )
-  expect(signUpRes.status).toBeGreaterThanOrEqual(400)
-
-  const [adminCookie, residentCookie, techCookie] = await Promise.all([
-    createWebSession('admin', { empty: false }),
-    createWebSession('resident', { empty: false }),
-    createWebSession('technician', { empty: false }),
-  ])
-  const getSnapshot = async (cookie: string) =>
-    (await (await sessionRoute.GET(new NextRequest('http://localhost:80/api/session', { headers: { cookie } }))).json())
-      .data
-
-  const [adminData, residentData, techData] = await Promise.all([
-    getSnapshot(adminCookie),
-    getSnapshot(residentCookie),
-    getSnapshot(techCookie),
-  ])
-  expect(adminData.tickets).toHaveLength(3)
-  expect(residentData.tickets).toHaveLength(2)
-  expect(techData.tickets).toHaveLength(2)
-  expect(techData.tickets.some((t: { attempts: { staff: { id: string }; status: string }[] }) => t.attempts.some((a) => a.staff.id === 'jordan' && a.status === 'OFFERED'))).toBe(true)
-
-  // Non-admin cannot mutate roster
-  const forbiddenRoster = await rosterRoute.POST(
-    new NextRequest('http://localhost:80/api/roster', {
-      method: 'POST',
-      headers: {
-        cookie: residentCookie,
-        'x-nightjar': '1',
-        origin: 'http://localhost:80',
-        host: 'localhost:80',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        name: 'Unauthorized Tech',
-        tier: 'primary',
-        skills: ['plumbing'],
-        limit: 2,
-        consent: true,
-      }),
-    }),
-  )
-  expect(forbiddenRoster.status).toBe(403)
-
-  // Admin adds primary plumber Samir Patel, marks Alex off-shift, and verifies dispatch ranks Samir first
+it('isolates editable per-sandbox roster changes and protects paid calling with a private judge code', async () => {
+  const [guestA, guestB] = await Promise.all([createWebSession(), createWebSession()])
   const addRes = await rosterRoute.POST(
     new NextRequest('http://localhost:80/api/roster', {
       method: 'POST',
       headers: {
-        cookie: adminCookie,
+        cookie: guestA,
         'x-nightjar': '1',
         origin: 'http://localhost:80',
         host: 'localhost:80',
@@ -609,7 +534,7 @@ it('enforces auth-only access, disables public sign-up, seeds role workspaces, a
     new NextRequest('http://localhost:80/api/roster', {
       method: 'PATCH',
       headers: {
-        cookie: adminCookie,
+        cookie: guestA,
         'x-nightjar': '1',
         origin: 'http://localhost:80',
         host: 'localhost:80',
@@ -620,14 +545,18 @@ it('enforces auth-only access, disables public sign-up, seeds role workspaces, a
   )
   expect(patchRes.status).toBe(200)
 
-  const customTicket = await webRuntime.desk.report(scopeOf(adminCookie), { ...leak, unit: '2C' })
+  const customTicket = await webRuntime.desk.report(scopeOf(guestA), leak)
   expect(customTicket.attempts[0]?.staff.name).toBe('Samir Patel')
+
+  // Guest B's sandbox roster stays untouched by Guest A
+  const guestBTicket = await webRuntime.desk.report(scopeOf(guestB), leak)
+  expect(guestBTicket.attempts[0]?.staff.name).toBe('Alex Park')
 
   const resetRes = await rosterRoute.DELETE(
     new NextRequest('http://localhost:80/api/roster', {
       method: 'DELETE',
       headers: {
-        cookie: adminCookie,
+        cookie: guestA,
         'x-nightjar': '1',
         origin: 'http://localhost:80',
         host: 'localhost:80',
@@ -636,4 +565,104 @@ it('enforces auth-only access, disables public sign-up, seeds role workspaces, a
   )
   expect(resetRes.status).toBe(200)
   expect((await resetRes.json()).staff.some((s: { name: string }) => s.name === 'Samir Patel')).toBe(false)
+
+  // Private Judge Access Code gate
+  const prevCode = webRuntime.env.JUDGE_ACCESS_CODE
+  webRuntime.env.JUDGE_ACCESS_CODE = 'TEST-JUDGE-42'
+  try {
+    const lockedSession = await (
+      await sessionRoute.GET(new NextRequest('http://localhost:80/api/session', { headers: { cookie: guestA } }))
+    ).json()
+    expect(lockedSession.config.judgeGate).toBe(true)
+    expect(lockedSession.judgeUnlocked).toBe(false)
+    expect(JSON.stringify(lockedSession)).not.toContain('TEST-JUDGE-42')
+
+    const deniedBrowser = await browserRoute.POST(
+      new NextRequest('http://localhost:80/api/browser', {
+        method: 'POST',
+        headers: { cookie: guestA, 'x-nightjar': '1', origin: 'http://localhost:80', host: 'localhost:80' },
+        body: JSON.stringify({ proof: 'x', tech: false }),
+      }),
+    )
+    expect(deniedBrowser.status).toBe(403)
+
+    const deniedPair = await pairRoute.POST(
+      new NextRequest('http://localhost:80/api/pair', {
+        method: 'POST',
+        headers: { cookie: guestA, 'x-nightjar': '1', origin: 'http://localhost:80', host: 'localhost:80' },
+        body: JSON.stringify({ role: 'report' }),
+      }),
+    )
+    expect(deniedPair.status).toBe(403)
+
+    const wrongRes = await accessRoute.POST(
+      new NextRequest('http://localhost:80/api/access', {
+        method: 'POST',
+        headers: {
+          cookie: guestA,
+          'x-nightjar': '1',
+          origin: 'http://localhost:80',
+          host: 'localhost:80',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ code: 'WRONG-CODE' }),
+      }),
+    )
+    expect(wrongRes.status).toBe(403)
+
+    const unlockRes = await accessRoute.POST(
+      new NextRequest('http://localhost:80/api/access', {
+        method: 'POST',
+        headers: {
+          cookie: guestA,
+          'x-nightjar': '1',
+          origin: 'http://localhost:80',
+          host: 'localhost:80',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ code: 'TEST-JUDGE-42' }),
+      }),
+    )
+    expect(unlockRes.status).toBe(200)
+    const judgePair = unlockRes.cookies.get('nightjar_judge')?.value
+    expect(judgePair).toMatch(/^[a-f0-9]{64}$/)
+    const unlockedCookies = guestA + '; nightjar_judge=' + judgePair
+
+    const unlockedSession = await (
+      await sessionRoute.GET(new NextRequest('http://localhost:80/api/session', { headers: { cookie: unlockedCookies } }))
+    ).json()
+    expect(unlockedSession.judgeUnlocked).toBe(true)
+
+    // Unlocked sandbox reaches voice-offline 503 instead of 403 gate
+    const allowedBrowser = await browserRoute.POST(
+      new NextRequest('http://localhost:80/api/browser', {
+        method: 'POST',
+        headers: {
+          cookie: unlockedCookies,
+          'x-nightjar': '1',
+          origin: 'http://localhost:80',
+          host: 'localhost:80',
+        },
+        body: JSON.stringify({ proof: 'x', tech: false }),
+      }),
+    )
+    expect(allowedBrowser.status).toBe(503)
+
+    // Guest B cannot reuse Guest A's nightjar_judge token
+    const stolenToken = await browserRoute.POST(
+      new NextRequest('http://localhost:80/api/browser', {
+        method: 'POST',
+        headers: {
+          cookie: guestB + '; nightjar_judge=' + judgePair,
+          'x-nightjar': '1',
+          origin: 'http://localhost:80',
+          host: 'localhost:80',
+        },
+        body: JSON.stringify({ proof: 'x', tech: false }),
+      }),
+    )
+    expect(stolenToken.status).toBe(403)
+  } finally {
+    webRuntime.env.JUDGE_ACCESS_CODE = prevCode
+  }
 })

@@ -49,6 +49,7 @@ export async function buildMeta(e: Env, s: Store) {
     voice: e.VOICE_MODE,
     browser: browserOn(e),
     callbacks: await callbacks(e, s),
+    judgeGate: Boolean(e.JUDGE_ACCESS_CODE),
     siteKey: browserOn(e) ? e.TURNSTILE_SITE_KEY : null,
     phone: e.VOICE_MODE !== 'off' ? e.TWILIO_PHONE_NUMBER : null,
     property: roster.property,

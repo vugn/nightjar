@@ -4,13 +4,10 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { useRouter } from 'next/navigation'
 import type { Snapshot } from '../../../../packages/core/snapshot.ts'
 import type { Example } from '../../../../packages/simulator/scenarios.ts'
-import { authClient } from '../lib/auth-client.ts'
-import { hush, request, say, type Chat, type Config, type Send, type Session } from '../lib/client-api.ts'
+import { hush, request, type Send, type Session } from '../lib/client-api.ts'
 import { usePhone } from './Phone.tsx'
-import { CallDialog } from './CallDialog.tsx'
 
 type Theme = 'light' | 'dark'
-export type DeskTab = 'stage' | 'switchboard'
 
 type DeskContextValue = {
   session: Session | null
@@ -23,23 +20,17 @@ type DeskContextValue = {
   setName: (next: Example) => void
   selectedId: string | undefined
   selectTicket: (id?: string) => void
-  deskTab: DeskTab
-  setDeskTab: (tab: DeskTab) => void
   busy: boolean
   warning: string
   setWarning: (msg: string) => void
   connection: string
-  chats: Record<string, Chat[]>
   onCall: boolean
   phone: ReturnType<typeof usePhone>
   send: Send
   refreshSession: () => Promise<void>
-  reseedSession: () => Promise<void>
-  signOut: () => Promise<void>
-  openCallDialog: () => void
   clearSession: () => Promise<void>
-  replayNonce: number
-  triggerReplay: () => void
+  unlockJudge: (code: string) => Promise<void>
+  lockJudge: () => Promise<void>
 }
 
 const DeskContext = createContext<DeskContextValue | null>(null)
@@ -58,18 +49,15 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const [sound, setSound] = useState(false)
   const [name, setName] = useState<Example>('leak')
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined)
-  const [deskTab, setDeskTab] = useState<DeskTab>('stage')
-  const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [chats, setChats] = useState<Record<string, Chat[]>>({})
   const [warning, setWarning] = useState('')
   const [connection, setConnection] = useState('')
-  const [replayNonce, setReplayNonce] = useState(0)
 
   const data = session?.data
   const phone = usePhone(data?.calls.findLast((c) => c.ended === null)?.leg)
   const lastVoice = useRef<string | undefined>(undefined)
   const linked = useRef(false)
+  const selectSeq = useRef(0)
 
   useEffect(() => {
     const isDark = document.documentElement.classList.contains('dark')
@@ -81,10 +69,6 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const loadSession = useCallback(async () => {
     try {
       const res = await fetch('/api/session', { cache: 'no-store' })
-      if (res.status === 401) {
-        window.location.assign('/sign-in')
-        return
-      }
       if (!res.ok) throw Error('Session unavailable')
       const s = (await res.json()) as Session
       lastVoice.current = s.data.tickets.find((t) => t.channel === 'voice')?.id
@@ -122,7 +106,6 @@ export function DeskProvider({ children }: { children: ReactNode }) {
       )
       if (update.data.linked && (!linked.current || update.data.intake)) {
         linked.current = true
-        setOpen(false)
         router.push('/desk')
       }
       const newest = update.data.tickets.find((t) => t.channel === 'voice')
@@ -155,11 +138,13 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const send: Send = useCallback(async (action) => {
+    const seq = selectSeq.current
     setBusy(true)
     setWarning('')
     try {
       const result = await request<Awaited<ReturnType<Send>>>('command', 'POST', action)
       setSession((prev) => (prev ? { ...prev, data: result.data } : prev))
+      if (result.id && selectSeq.current === seq) setSelectedId(result.id)
       return result
     } catch (err) {
       setWarning((err as Error).message)
@@ -171,28 +156,17 @@ export function DeskProvider({ children }: { children: ReactNode }) {
 
   const selectTicket = useCallback(
     (id?: string) => {
+      selectSeq.current += 1
       hush()
       setWarning('')
-      setOpen(false)
       setSelectedId(id)
       if (id !== undefined) {
-        setDeskTab('switchboard')
-        router.push('/desk')
+        router.push('/desk?ticket=' + id)
         window.scrollTo(0, 0)
       }
     },
     [router],
   )
-
-  const openCallDialog = useCallback(() => {
-    if (onCall) {
-      setWarning('Finish the current call first.')
-      return
-    }
-    hush()
-    setWarning('')
-    setOpen(true)
-  }, [onCall])
 
   const clearSession = useCallback(async () => {
     try {
@@ -205,28 +179,30 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     }
   }, [phone])
 
-  const reseedSession = useCallback(async () => {
+  const unlockJudge = useCallback(
+    async (code: string) => {
+      setBusy(true)
+      setWarning('')
+      try {
+        await request<{ unlocked: boolean }>('access', 'POST', { code })
+        await loadSession()
+      } finally {
+        setBusy(false)
+      }
+    },
+    [loadSession],
+  )
+
+  const lockJudge = useCallback(async () => {
     setBusy(true)
     try {
-      const next = await request<Session>('session', 'POST', { action: 'reseed' })
-      setSession(next)
-      if (next.data.tickets[0]) setSelectedId(next.data.tickets[0].id)
-    } catch (err) {
-      setWarning((err as Error).message)
+      await request<{ unlocked: boolean }>('access', 'DELETE')
+      phone.close()
+      await loadSession()
     } finally {
       setBusy(false)
     }
-  }, [])
-
-  const signOut = useCallback(async () => {
-    hush()
-    phone.close()
-    sessionStorage.removeItem('selected')
-    await authClient.signOut()
-    window.location.assign('/sign-in')
-  }, [phone])
-
-  const triggerReplay = useCallback(() => setReplayNonce((n) => n + 1), [])
+  }, [loadSession, phone])
 
   return (
     <DeskContext.Provider
@@ -241,56 +217,20 @@ export function DeskProvider({ children }: { children: ReactNode }) {
         setName,
         selectedId,
         selectTicket,
-        deskTab,
-        setDeskTab,
         busy,
         warning,
         setWarning,
         connection,
-        chats,
         onCall,
         phone,
         send,
         refreshSession: loadSession,
-        reseedSession,
-        signOut,
-        openCallDialog,
         clearSession,
-        replayNonce,
-        triggerReplay,
+        unlockJudge,
+        lockJudge,
       }}
     >
       {children}
-      {open && session && (
-        <CallDialog
-          config={session.config as Config}
-          theme={theme}
-          linked={session.data.linked}
-          priorVoice={session.data.tickets.some((t) => t.channel === 'voice')}
-          send={send}
-          close={() => setOpen(false)}
-          sound={sound}
-          techDemo={() => {
-            void send({ kind: 'demo', scenario: 'leak', guided: true })
-              .then((result) => selectTicket(result.id!))
-              .catch(() => setOpen(false))
-          }}
-          startLive={(token, tech, role) => {
-            setOpen(false)
-            router.push('/desk')
-            void phone.start(token, tech, role)
-          }}
-          complete={(value, lines) => {
-            setChats((prev) => ({ ...prev, [value]: lines }))
-            selectTicket(value)
-            if (sound)
-              setTimeout(
-                () => say(lines.at(-1)!.text, lines.at(-1)?.text.includes('Llame') ? 'es' : 'en'),
-                100,
-              )
-          }}
-        />
-      )}
     </DeskContext.Provider>
   )
 }

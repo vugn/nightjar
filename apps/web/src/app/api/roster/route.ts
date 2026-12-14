@@ -3,15 +3,7 @@ import { z } from 'zod'
 import { roster, skillSchema, staffTiers, type Staff } from '../../../../../../packages/dispatch/roster.ts'
 import { uid } from '../../../../../../packages/db/interface.ts'
 import { Conflict } from '../../../../../../packages/dispatch/state.ts'
-import {
-  Forbidden,
-  enforceRateLimit,
-  guardRequest,
-  handleError,
-  ipKey,
-  requireAuth,
-  requireScope,
-} from '../../../lib/http.ts'
+import { enforceRateLimit, guardRequest, handleError, ipKey, requireScope } from '../../../lib/http.ts'
 import { getRuntime } from '../../../lib/runtime.ts'
 
 export const runtime = 'nodejs'
@@ -46,9 +38,8 @@ export async function GET(req: NextRequest) {
   const blocked = guardRequest(req, rt)
   if (blocked) return blocked
   try {
-    const user = await requireAuth(req, rt)
     await enforceRateLimit(rt.store, 'api:' + ipKey(req, rt), 240)
-    const scope = await requireScope(req, rt.store, user.id)
+    const scope = await requireScope(req, rt.store)
     const row = await rt.store.scope(scope)
     return NextResponse.json({
       staff: row?.custom_staff ?? roster.staff,
@@ -65,10 +56,8 @@ export async function POST(req: NextRequest) {
   const blocked = guardRequest(req, rt)
   if (blocked) return blocked
   try {
-    const user = await requireAuth(req, rt)
-    if (user.role !== 'admin') throw new Forbidden('Only the Property Manager demo account can edit the roster.')
     await enforceRateLimit(rt.store, 'api:' + ipKey(req, rt), 240)
-    const scope = await requireScope(req, rt.store, user.id)
+    const scope = await requireScope(req, rt.store)
     const input = addStaffSchema.parse(await req.json())
     const result = await rt.store.write(async () => {
       await rt.store.lockScope(scope)
@@ -99,10 +88,8 @@ export async function PATCH(req: NextRequest) {
   const blocked = guardRequest(req, rt)
   if (blocked) return blocked
   try {
-    const user = await requireAuth(req, rt)
-    if (user.role !== 'admin') throw new Forbidden('Only the Property Manager demo account can edit the roster.')
     await enforceRateLimit(rt.store, 'api:' + ipKey(req, rt), 240)
-    const scope = await requireScope(req, rt.store, user.id)
+    const scope = await requireScope(req, rt.store)
     const patch = patchStaffSchema.parse(await req.json())
     const result = await rt.store.write(async () => {
       await rt.store.lockScope(scope)
@@ -135,10 +122,8 @@ export async function DELETE(req: NextRequest) {
   const blocked = guardRequest(req, rt)
   if (blocked) return blocked
   try {
-    const user = await requireAuth(req, rt)
-    if (user.role !== 'admin') throw new Forbidden('Only the Property Manager demo account can edit the roster.')
     await enforceRateLimit(rt.store, 'api:' + ipKey(req, rt), 240)
-    const scope = await requireScope(req, rt.store, user.id)
+    const scope = await requireScope(req, rt.store)
     const id = req.nextUrl.searchParams.get('id')
     const result = await rt.store.write(async () => {
       await rt.store.lockScope(scope)

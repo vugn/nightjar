@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server'
 import { downloadBrief } from '../../../../../../packages/core/brief.ts'
-import { enforceRateLimit, guardRequest, handleError, ipKey, requireAuth, requireScope } from '../../../lib/http.ts'
+import { enforceRateLimit, guardRequest, handleError, ipKey, requireScope } from '../../../lib/http.ts'
 import { getRuntime } from '../../../lib/runtime.ts'
 
 export const runtime = 'nodejs'
@@ -11,9 +11,8 @@ export async function GET(req: NextRequest) {
   const blocked = guardRequest(req, rt)
   if (blocked) return blocked
   try {
-    const user = await requireAuth(req, rt)
     await enforceRateLimit(rt.store, 'api:' + ipKey(req, rt), 240)
-    const scope = await requireScope(req, rt.store, user.id)
+    const scope = await requireScope(req, rt.store)
     const text = downloadBrief(await rt.store.tickets(scope), rt.store.clock())
     return new Response(text, {
       status: 200,

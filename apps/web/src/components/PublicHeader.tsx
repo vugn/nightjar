@@ -23,15 +23,7 @@ export function useTheme() {
   return { theme, toggle }
 }
 
-export function PublicHeader({
-  signedIn,
-  userName,
-  showRolesLink = true,
-}: {
-  signedIn?: boolean
-  userName?: string | null
-  showRolesLink?: boolean
-}) {
+export function PublicHeader() {
   const { theme, toggle } = useTheme()
 
   return (
@@ -59,14 +51,12 @@ export function PublicHeader({
           >
             How it works
           </Link>
-          {showRolesLink && (
-            <Link
-              href="/#demo-roles"
-              className="hidden px-1.5 py-1 text-sm font-medium text-[var(--ink-muted)] no-underline hover:text-[var(--ink)] sm:inline-block"
-            >
-              Demo roles
-            </Link>
-          )}
+          <Link
+            href="/#scenarios"
+            className="hidden px-1.5 py-1 text-sm font-medium text-[var(--ink-muted)] no-underline hover:text-[var(--ink)] sm:inline-block"
+          >
+            Scenarios
+          </Link>
           <button
             type="button"
             onClick={toggle}
@@ -78,10 +68,10 @@ export function PublicHeader({
             {theme === 'dark' ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
           </button>
           <Link
-            href={signedIn ? '/desk' : '/sign-in'}
-            className="inline-flex h-9 items-center rounded-md bg-[var(--accent)] px-3.5 text-sm font-semibold text-[var(--accent-ink)] no-underline hover:bg-[var(--accent-hover)]"
+            href="/desk"
+            className="inline-flex h-9 items-center whitespace-nowrap rounded-md bg-[var(--accent)] px-3.5 text-sm font-semibold text-[var(--accent-ink)] no-underline hover:bg-[var(--accent-hover)]"
           >
-            {signedIn ? (userName ? 'Open desk' : 'Open workspace') : 'Sign in'}
+            Launch Live Stage
           </Link>
         </nav>
       </div>

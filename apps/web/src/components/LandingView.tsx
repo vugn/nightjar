@@ -1,41 +1,63 @@
 'use client'
 
 import Link from 'next/link'
-import { ArrowRight, Check, Phone, PhoneIncoming, ShieldAlert } from 'lucide-react'
-import type { DemoAccount } from '../../../../packages/core/auth.ts'
+import { ArrowRight, Check, Flame, Phone, PhoneIncoming, ShieldAlert, Wrench } from 'lucide-react'
 import { LiveVoiceOrb } from './LiveVoiceOrb.tsx'
 import { PublicHeader } from './PublicHeader.tsx'
 
-export function LandingView({
-  signedIn,
-  userName,
-  accounts,
-}: {
-  signedIn: boolean
-  userName: string | null
-  accounts: readonly DemoAccount[]
-}) {
+const LANDING_SCENARIOS = [
+  {
+    id: 'leak',
+    badge: 'P1 · R06 + R07',
+    title: 'Ceiling leak near outlet',
+    summary: 'Safety warning delivered first, backup tech rings and enters 27 min ETA, then Nora calls Maya back.',
+    tone: 'amber',
+  },
+  {
+    id: 'gas',
+    badge: 'P0 · Safety Hold',
+    title: 'Hallway gas odor',
+    summary: 'Immediate 911 evacuation script ends intake. Dispatch stays locked so zero contractors enter danger.',
+    tone: 'crimson',
+  },
+  {
+    id: 'routine',
+    badge: 'P3 · Morning Queue',
+    title: 'Dishwasher not draining',
+    summary: 'Confirmed dry floor defers the request to 8 AM maintenance. Nobody on call is woken tonight.',
+    tone: 'neutral',
+  },
+  {
+    id: 'spanish',
+    badge: 'ES · Escalation',
+    title: 'Spanish intake + decline',
+    summary: 'Nora conducts triage in Spanish. If Jordan declines, Manager Dana Reed approves Acme Plumbing.',
+    tone: 'emerald',
+  },
+] as const
+
+export function LandingView() {
   return (
     <div className="min-h-screen bg-[var(--canvas)] text-[var(--ink)]">
-      <PublicHeader signedIn={signedIn} userName={userName} />
+      <PublicHeader />
 
       <main className="mx-auto max-w-[1280px] space-y-16 px-4 py-10 sm:px-6 sm:py-14">
-        {/* Asymmetric Hero: left editorial value prop, right realistic dual-phone handoff preview */}
+        {/* Hero */}
         <section className="grid grid-cols-1 items-center gap-10 lg:grid-cols-[1.1fr_0.95fr]">
           <div className="space-y-5">
             <h1 className="m-0 font-display text-3xl font-bold leading-tight tracking-tight text-[var(--ink)] sm:text-5xl">
               Every 2 AM emergency, triaged and dispatched before anyone wakes unnecessarily.
             </h1>
             <p className="m-0 max-w-xl text-base leading-relaxed text-[var(--ink-muted)] sm:text-lg">
-              Nora answers after-hours resident calls over Twilio Voice, applies deterministic safety rules, rings
-              on-call technicians until one confirms an ETA, and calls the resident back.
+              Nora answers after-hours apartment calls over Twilio Voice, enforces deterministic safety rules, rings
+              on-call technicians until one confirms an ETA, and calls the resident back with live status.
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <Link
-                href={signedIn ? '/desk' : '/sign-in'}
+                href="/desk"
                 className="inline-flex h-11 items-center gap-2 rounded-md bg-[var(--accent)] px-5 text-sm font-semibold text-[var(--accent-ink)] no-underline hover:bg-[var(--accent-hover)]"
               >
-                <span>{signedIn ? 'Open live workspace' : 'Sign in to live demo'}</span>
+                <span>Launch Live Stage</span>
                 <ArrowRight size={15} aria-hidden="true" />
               </Link>
               <Link
@@ -101,7 +123,7 @@ export function LandingView({
               Two sides of one night call
             </h2>
             <p className="m-0 mt-1 text-sm text-[var(--ink-muted)]">
-              Experience both perspectives side-by-side inside the interactive demo, or connect a live Twilio Voice call.
+              One workspace lets you play both sides live in real time or connect a real Twilio Voice call.
             </p>
           </div>
 
@@ -111,7 +133,7 @@ export function LandingView({
               <div>
                 <div className="mb-4 flex items-center justify-between border-b border-[var(--border)] pb-3">
                   <h3 className="m-0 text-sm font-semibold text-[var(--ink)]">As Resident (Maya Lin · Unit 3B)</h3>
-                  <span className="num text-xs text-[var(--ink-muted)]">Resident view</span>
+                  <span className="num text-xs text-[var(--ink-muted)]">Left Phone</span>
                 </div>
                 <ol className="m-0 list-none space-y-3 p-0 text-sm">
                   <li className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-3">
@@ -143,10 +165,10 @@ export function LandingView({
               </div>
               <div className="mt-5 pt-2">
                 <Link
-                  href="/sign-in?role=resident"
+                  href="/desk?case=leak"
                   className="inline-flex h-10 items-center gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-4 text-xs font-semibold text-[var(--ink)] no-underline hover:bg-[var(--surface-hover)]"
                 >
-                  <span>Sign in as Resident</span>
+                  <span>Try Resident flow</span>
                   <ArrowRight size={13} aria-hidden="true" />
                 </Link>
               </div>
@@ -157,7 +179,7 @@ export function LandingView({
               <div>
                 <div className="mb-4 flex items-center justify-between border-b border-[var(--border)] pb-3">
                   <h3 className="m-0 text-sm font-semibold text-[var(--ink)]">As Technician (Jordan Lee · Backup)</h3>
-                  <span className="num text-xs text-[var(--ink-muted)]">On-call Twilio Ring</span>
+                  <span className="num text-xs text-[var(--ink-muted)]">Right Phone</span>
                 </div>
                 <div className="space-y-3 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-4">
                   <div className="flex items-center justify-between">
@@ -173,7 +195,7 @@ export function LandingView({
                     Water leak at 42 Elm Street, unit 3B. Water near electricity.
                   </p>
                   <p className="m-0 text-xs text-[var(--ink-muted)]">
-                    Press 1 to accept on the realistic phone keypad, enter your ETA in minutes followed by #, or press
+                    Answer the ringing phone, press 1 on the keypad to accept, enter ETA minutes followed by #, or press
                     2 to decline and escalate to the manager.
                   </p>
                   <div className="flex flex-wrap gap-2 pt-1">
@@ -195,10 +217,10 @@ export function LandingView({
               </div>
               <div className="mt-5 pt-2">
                 <Link
-                  href="/sign-in?role=technician"
+                  href="/desk?demo=tech"
                   className="inline-flex h-10 items-center gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-4 text-xs font-semibold text-[var(--ink)] no-underline hover:bg-[var(--surface-hover)]"
                 >
-                  <span>Sign in as Technician</span>
+                  <span>Jump to Technician offer</span>
                   <ArrowRight size={13} aria-hidden="true" />
                 </Link>
               </div>
@@ -206,52 +228,59 @@ export function LandingView({
           </div>
         </section>
 
-        {/* Pre-seeded Demo Accounts */}
-        <section id="demo-roles" className="space-y-4">
+        {/* Four Testable Scenarios */}
+        <section id="scenarios" className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-2">
             <div>
               <h2 className="m-0 font-display text-2xl font-bold tracking-tight text-[var(--ink)]">
-                Pre-seeded demo accounts
+                Four night scenarios ready to test
               </h2>
               <p className="m-0 mt-1 text-sm text-[var(--ink-muted)]">
-                Public sign-up is disabled. Choose any demo role below to open an isolated workspace with role-specific
-                tickets.
+                Launch any scenario straight into the dual-phone stage. Paid Twilio Voice and phone calling are unlocked
+                inside the stage with a private judge passcode.
               </p>
             </div>
-            <Link
-              href="/sign-in"
-              className="text-sm font-semibold text-[var(--accent)] no-underline hover:underline"
-            >
-              Open sign-in screen
+            <Link href="/desk" className="text-sm font-semibold text-[var(--accent)] no-underline hover:underline">
+              Open Live Stage
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            {accounts.map((acc) => (
-              <div
-                key={acc.id}
-                className="flex flex-col justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="rounded border border-[var(--border)] bg-[var(--slate-pill)] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--ink-muted)]">
-                      {acc.role}
-                    </span>
-                    <span className="num text-xs text-[var(--ink-faint)]">{acc.email}</span>
-                  </div>
-                  <h3 className="m-0 text-base font-semibold text-[var(--ink)]">{acc.name}</h3>
-                  <p className="m-0 text-xs font-medium text-[var(--accent)]">{acc.label}</p>
-                  <p className="m-0 text-sm leading-relaxed text-[var(--ink-muted)]">{acc.summary}</p>
-                </div>
-                <Link
-                  href={'/sign-in?role=' + acc.role}
-                  className="mt-4 inline-flex h-10 items-center justify-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--ink)] no-underline hover:bg-[var(--surface-hover)]"
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {LANDING_SCENARIOS.map((sc) => {
+              const Icon = sc.id === 'gas' ? Flame : sc.id === 'routine' ? Wrench : PhoneIncoming
+              const badgeCls =
+                sc.tone === 'crimson'
+                  ? 'border-[var(--crimson-border)] bg-[var(--crimson-soft)] text-[var(--crimson)]'
+                  : sc.tone === 'emerald'
+                    ? 'border-[var(--emerald-border)] bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                    : sc.tone === 'amber'
+                      ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'border-[var(--border-strong)] bg-[var(--slate-pill)] text-[var(--ink)]'
+              return (
+                <div
+                  key={sc.id}
+                  className="flex flex-col justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"
                 >
-                  <span>Sign in as {acc.name.split(' ')[0]}</span>
-                  <ArrowRight size={13} aria-hidden="true" />
-                </Link>
-              </div>
-            ))}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={'num rounded border px-2 py-0.5 text-[11px] font-bold ' + badgeCls}>
+                        {sc.badge}
+                      </span>
+                      <Icon size={15} className="text-[var(--ink-muted)]" aria-hidden="true" />
+                    </div>
+                    <h3 className="m-0 text-base font-semibold text-[var(--ink)]">{sc.title}</h3>
+                    <p className="m-0 text-sm leading-relaxed text-[var(--ink-muted)]">{sc.summary}</p>
+                  </div>
+                  <Link
+                    href={'/desk?case=' + sc.id}
+                    className="mt-4 inline-flex h-10 items-center justify-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--ink)] no-underline hover:bg-[var(--surface-hover)]"
+                  >
+                    <span>Test this scenario</span>
+                    <ArrowRight size={13} aria-hidden="true" />
+                  </Link>
+                </div>
+              )
+            })}
           </div>
         </section>
 

@@ -201,7 +201,7 @@ export function PhoneDevice({
 
           {/* Alert Card (Incoming / P0 Safety Hold / P3 Morning Queue) */}
           {alertCard && (
-            <div className={'rounded-xl border p-3.5 text-left ' + toneClass} role="status">
+            <div className={'intake-prompt rounded-xl border p-3.5 text-left ' + toneClass} role="status">
               {alertCard.badge && (
                 <span className="num mb-1 inline-block rounded border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-bold text-[var(--ink)]">
                   {alertCard.badge}

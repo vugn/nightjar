@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import twilio from 'twilio'
 import { voiceOrigin, type Env } from './env.ts'
 import type { Store } from '../db/interface.ts'
@@ -81,4 +81,21 @@ export function validRenewal(e: Env, scope: string, target: string, until: numbe
     /^[a-f0-9]{64}$/.test(key) &&
     timingSafeEqual(Buffer.from(key), Buffer.from(renewalKey(e, scope, target, until)))
   )
+}
+
+export function judgeToken(e: Env, scope: string) {
+  return digest(e.JUDGE_ACCESS_CODE + ':' + (e.TWILIO_AUTH_TOKEN || 'nightjar'), 'judge:' + scope)
+}
+
+export function validJudgeCode(e: Env, candidate: string) {
+  if (!e.JUDGE_ACCESS_CODE) return true
+  const expected = createHash('sha256').update(e.JUDGE_ACCESS_CODE).digest()
+  const actual = createHash('sha256').update(candidate).digest()
+  return timingSafeEqual(expected, actual)
+}
+
+export function validJudgeToken(e: Env, scope: string, token: string | undefined) {
+  if (!e.JUDGE_ACCESS_CODE) return true
+  if (!token || !/^[a-f0-9]{64}$/.test(token)) return false
+  return timingSafeEqual(Buffer.from(token), Buffer.from(judgeToken(e, scope)))
 }

@@ -1,14 +1,15 @@
 'use client'
 
+import Link from 'next/link'
 import { useState } from 'react'
 import { ArrowRight, ChevronRight, ClipboardList, FileCheck2 } from 'lucide-react'
 import { describeIssue } from '../../../../packages/triage/facts.ts'
 import { clock, status } from '../lib/client-api.ts'
-import { Dialog } from './CallDialog.tsx'
+import { Dialog } from './Dialog.tsx'
 import { useDesk } from './DeskProvider.tsx'
 
 export function TicketsView() {
-  const { session, selectTicket, clearSession, reseedSession, openCallDialog, busy } = useDesk()
+  const { session, selectTicket, clearSession } = useDesk()
   const [confirm, setConfirm] = useState(false)
   if (!session) return null
 
@@ -23,7 +24,7 @@ export function TicketsView() {
         </p>
         <h1 className="m-0 mt-1 text-2xl font-bold tracking-tight text-[var(--ink)]">Ticket log</h1>
         <p className="m-0 mt-1 text-sm text-[var(--ink-muted)]">
-          Your calls and simulations from this session. Replays are excluded.
+          Calls and interactive walkthroughs recorded inside your browser sandbox.
         </p>
       </div>
 
@@ -87,25 +88,16 @@ export function TicketsView() {
           <ClipboardList className="mx-auto text-[var(--ink-faint)]" size={28} aria-hidden="true" />
           <h2 className="m-0 mt-3 text-base font-semibold text-[var(--ink)]">No tickets yet</h2>
           <p className="m-0 mt-1 text-sm text-[var(--ink-muted)]">
-            Try a call to see the report, rules and dispatch decisions here.
+            Start a call or interactive scenario on the Live Stage to see dispatch decisions here.
           </p>
           <div className="mt-4 flex flex-wrap justify-center gap-2">
-            <button
-              type="button"
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
-              onClick={openCallDialog}
+            <Link
+              href="/desk"
+              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)] no-underline hover:bg-[var(--accent-hover)]"
             >
-              <span>Try a call</span>
+              <span>Go to Live Stage</span>
               <ArrowRight size={14} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void reseedSession()}
-              className="inline-flex h-9 items-center rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-hover)] disabled:opacity-50"
-            >
-              Load role samples
-            </button>
+            </Link>
           </div>
         </section>
       )}

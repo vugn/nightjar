@@ -6,15 +6,7 @@ import type { Config } from '../lib/client-api.ts'
 
 export type GuideMeta = Pick<Config, 'voice' | 'phone' | 'ruleVersion' | 'rules'>
 
-export function GuideView({
-  meta,
-  signedIn,
-  onTryCall,
-}: {
-  meta: GuideMeta
-  signedIn: boolean
-  onTryCall?: () => void
-}) {
+export function GuideView({ meta }: { meta: GuideMeta }) {
   const rules = meta.rules ?? []
 
   return (
@@ -25,8 +17,8 @@ export function GuideView({
         </p>
         <h1 className="m-0 mt-1 font-display text-2xl font-bold tracking-tight text-[var(--ink)]">How it works</h1>
         <p className="m-0 mt-1 text-sm text-[var(--ink-muted)]">
-          Nora handles maintenance calls for a fictional apartment building. Sign in to try the interactive dual-phone
-          demo or live Twilio Voice calls.
+          Nora handles after-hours maintenance calls for a fictional apartment building. Launch the interactive stage
+          free, or unlock Live Twilio Voice with a judge passcode.
         </p>
       </div>
 
@@ -42,44 +34,35 @@ export function GuideView({
           ],
           [
             'Dispatch',
-            'Alex and Priya simulate missed and declined calls. Answer as Jordan with an ETA on the keypad, or decline to play the manager.',
+            'Eligible workers are tried one by one instead of waking everyone at once. Keypad confirmation sets an ETA.',
           ],
           [
             'Follow through',
-            'With consent, Nora calls the resident phone back with the confirmed ETA. A missed arrival triggers a new search.',
+            'If a resident authorized callbacks, Nightjar calls back with the confirmed arrival estimate and checks arrival later.',
           ],
-        ].map(([title, body], i) => (
+        ].map(([heading, body], index) => (
           <li
-            key={title}
-            className="flex gap-3.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4"
+            key={heading}
+            className="flex gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4"
           >
-            <span className="num text-xs font-bold text-[var(--accent)]">0{i + 1}</span>
+            <span className="num inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] text-xs font-bold text-[var(--accent)]">
+              {index + 1}
+            </span>
             <div>
-              <h2 className="m-0 text-sm font-semibold text-[var(--ink)]">{title}</h2>
-              <p className="m-0 mt-1 text-xs leading-relaxed text-[var(--ink-muted)]">{body}</p>
+              <strong className="block text-sm font-semibold text-[var(--ink)]">{heading}</strong>
+              <p className="m-0 mt-1 text-sm leading-relaxed text-[var(--ink-muted)]">{body}</p>
             </div>
           </li>
         ))}
       </ol>
 
-      {signedIn && onTryCall ? (
-        <button
-          type="button"
-          className="inline-flex h-10 w-fit items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
-          onClick={onTryCall}
-        >
-          <span>Try a call</span>
-          <ArrowRight size={14} aria-hidden="true" />
-        </button>
-      ) : (
-        <Link
-          href={signedIn ? '/desk' : '/sign-in'}
-          className="inline-flex h-10 w-fit items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-ink)] no-underline hover:bg-[var(--accent-hover)]"
-        >
-          <span>{signedIn ? 'Open live workspace' : 'Sign in to live demo'}</span>
-          <ArrowRight size={14} aria-hidden="true" />
-        </Link>
-      )}
+      <Link
+        href="/desk"
+        className="inline-flex h-10 w-fit items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-ink)] no-underline hover:bg-[var(--accent-hover)]"
+      >
+        <span>Launch Live Stage</span>
+        <ArrowRight size={14} aria-hidden="true" />
+      </Link>
 
       <section className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-5">
         <h2 className="m-0 flex items-center gap-2 text-base font-semibold text-[var(--ink)]">
@@ -88,17 +71,17 @@ export function GuideView({
         </h2>
         <p className="m-0 text-sm leading-relaxed text-[var(--ink-muted)]">
           {meta.phone
-            ? 'The demo line is configured for ' + meta.voice + '.'
+            ? 'The live demo line is configured for ' + meta.voice + '.'
             : 'This build is in simulation mode. No telephone or paid AI connection is enabled.'}
         </p>
         <p className="m-0 text-sm leading-relaxed text-[var(--ink-muted)]">
-          Nightjar runs separated Web (Next.js App Router with Better Auth), Voice Gateway (Fastify Media Streams
-          and ConversationRelay), and Durable Dispatch Worker services backed by PostgreSQL 17 and LISTEN/NOTIFY.
-          Browser calling uses Twilio Voice SDK, and PSTN job offers use answering machine detection.
+          Nightjar runs separated Web (Next.js App Router), Voice Gateway (Fastify + Twilio Agent Connect and
+          ConversationRelay), and Durable Dispatch Worker services backed by PostgreSQL 17 and LISTEN/NOTIFY. Browser
+          calling uses Twilio Voice SDK, and PSTN job offers use answering machine detection.
         </p>
         <p className="m-0 text-sm leading-relaxed text-[var(--ink-muted)]">
-          Interactive dual-phone scenarios use real PostgreSQL state transitions and timers. All staff and properties
-          are fictional.
+          Interactive dual-phone scenarios run against real PostgreSQL state transitions and timers inside an isolated
+          per-browser sandbox. All staff and properties are fictional.
         </p>
       </section>
 
