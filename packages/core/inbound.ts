@@ -29,8 +29,8 @@ const logged = copy('Your demo report is logged.', 'He registrado su aviso de pr
 const switchLanguage = 'Para español, marque 8.'
 const keypadPrompts: Record<string, Copy> = {
   issue: copy(
-    "I'm Nora, an AI assistant on the Maple Court demo line. For an active leak, press 1. Gas odor, 2. Smoke or fire, 3. Carbon monoxide alarm, 4. Sparks or burning smell, 5. Routine appliance issue, 6. Immediate danger, 9.",
-    'Soy Nora, asistente de IA en la línea de prueba de Maple Court. Si hay una fuga de agua, marque 1. Olor a gas, 2. Humo o fuego, 3. Alarma de monóxido de carbono, 4. Chispas u olor a quemado, 5. Problema de electrodoméstico sin fuga, 6. Peligro inmediato, 9.',
+    "I'm Nora, an AI assistant on the Harborview Lofts demo line. For an active leak, press 1. Gas odor, 2. Smoke or fire, 3. Carbon monoxide alarm, 4. Sparks or burning smell, 5. Routine appliance issue, 6. Immediate danger, 9.",
+    'Soy Nora, asistente de IA en la línea de prueba de Harborview Lofts. Si hay una fuga de agua, marque 1. Olor a gas, 2. Humo o fuego, 3. Alarma de monóxido de carbono, 4. Chispas u olor a quemado, 5. Problema de electrodoméstico sin fuga, 6. Peligro inmediato, 9.',
   ),
   electric: copy(
     'Stay away from water and electrical equipment. Is the leak near anything electrical? Press 1 for yes, 2 for no.',
@@ -49,8 +49,8 @@ const keypadPrompts: Record<string, Copy> = {
     '¿Afecta a otros apartamentos o zonas comunes? Marque 1 para sí o 2 para no.',
   ),
   unit: copy(
-    'This demo is for unit 3 B at 42 Elm Street. Press 1 to confirm or 2 to end.',
-    'Esta prueba es para el apartamento 3 B en el 42 de la calle Elm. Marque 1 para confirmar o 2 para terminar.',
+    'This demo is for unit 3 B at 214 Pine Street. Press 1 to confirm or 2 to end.',
+    'Esta prueba es para el apartamento 3 B en el 214 de la calle Pine. Marque 1 para confirmar o 2 para terminar.',
   ),
   consent: copy(
     'May I call back with an AI update and check on arrival? Press 1 for yes or 2 for no.',
@@ -125,6 +125,7 @@ export class Inbound {
     const connect = reply.connect({ action: base + '/voice/finish/' + mode, method: 'POST' })
     if (mode === 'gpt-live') connect.stream({ url })
     else {
+      await this.calls.seedGreeting(call.sid)
       const state = await this.calls.read(call.sid)
       connect.conversationRelay({
         url,
@@ -336,8 +337,8 @@ export class Inbound {
       page === 'issue' &&
       retry === 0 &&
       state.turns === 0 &&
-      state.transcript?.length === 1 &&
-      state.transcript[0]?.text === greeting.en
+      (state.transcript?.length ?? 0) <= 1 &&
+      (!state.transcript?.length || state.transcript[0]?.text === greeting.en)
     await this.calls.record(c, {
       ...state,
       ...(initialIvr ? { transcript: [] } : {}),

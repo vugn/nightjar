@@ -20,7 +20,7 @@ import {
 } from '../packages/core/security.ts'
 import { issueCode } from '../packages/core/pair.ts'
 import { snapshot } from '../packages/core/snapshot.ts'
-import { liveChannel } from '../packages/core/models.ts'
+import { liveChannel, parseTurnToolArgs } from '../packages/core/models.ts'
 import type { Carrier } from '../packages/core/outbound.ts'
 import { active } from '../packages/dispatch/state.ts'
 import { scripts } from '../packages/scripts/index.ts'
@@ -230,7 +230,7 @@ it('receives real signed TwiML requests and completes all three legs against the
   const { chain, create, advance, send, ticket, s, calls } = await server()
   const { post, opts } = await chain()
   expect(opts).toMatchObject({ to: allow, machineDetection: 'Enable', timeout: 25 })
-  expect((await post('answer', { AnsweredBy: 'human' })).body).toContain('42 Elm Street')
+  expect((await post('answer', { AnsweredBy: 'human' })).body).toContain('214 Pine Street')
   const repeat = await post('decision', { Digits: '1' })
   expect((await post('decision', { Digits: '2' })).body).toEqual(repeat.body)
   expect((await post('eta', { SpeechResult: 'Thirty-five minutes.' })).body).toContain('35 minutes')
@@ -268,7 +268,7 @@ it.each(['machine_start', 'machine_end_beep', 'fax'])(
     const { chain, ticket } = await server()
     const { post } = await chain()
     const res = await post('answer', { AnsweredBy })
-    expect(res.body).not.toMatch(/3B|Elm|1042/)
+    expect(res.body).not.toMatch(/3B|Pine|1042/)
     const t = await ticket()
     expect(t.attempts.at(2)?.status).toBe('MACHINE_DETECTED')
     expect(t.state).toBe('ESCALATED_MANAGER')
@@ -277,8 +277,8 @@ it.each(['machine_start', 'machine_end_beep', 'fax'])(
 
 it('unknown AMD must confirm before receiving a brief', async () => {
   const { post } = await (await server()).chain()
-  expect((await post('answer', { AnsweredBy: 'unknown' })).body).not.toContain('Elm')
-  expect((await post('human', { Digits: '1' })).body).toContain('Elm')
+  expect((await post('answer', { AnsweredBy: 'unknown' })).body).not.toContain('Pine')
+  expect((await post('human', { Digits: '1' })).body).toContain('Pine')
 })
 
 it('does not invent an ETA on hangup after accepting', async () => {
@@ -553,7 +553,8 @@ it.each(['gpt-live', 'relay'])(
     expect((await calls.advance(inbound, 'Water is dripping through the ceiling by an outlet in 3B.')).phase).toBe(
       'confirm',
     )
-    expect((await calls.advance(inbound, 'yes')).phase).toBe('consent')
+    expect((await calls.advance(inbound, 'yes')).phase).toBe('name')
+    expect((await calls.advance(inbound, 'Maya Lin')).phase).toBe('consent')
     expect((await calls.advance(inbound, 'yes', { facts: {} })).consent).toBeUndefined()
     expect((await send('/voice/finish/' + mode)).body).toContain('input="dtmf"')
     expect((await send('/voice/ivr/consent/0', { SpeechResult: 'Yes' })).body).toContain('/consent/1')
@@ -570,6 +571,7 @@ it('keeps Spanish consent in Spanish and defaults to no after silence', async ()
   await start()
   await calls.advance(inbound, 'Está cayendo agua del techo junto a la luz en 3B.')
   await calls.advance(inbound, 'Sí')
+  await calls.advance(inbound, 'Carlos Ruiz')
   expect((await send('/voice/finish/relay')).body).toContain('Marque 1')
   await send('/voice/ivr/consent/0')
   expect((await send('/voice/ivr/consent/1')).body).toContain('No habrá llamadas')
@@ -582,7 +584,7 @@ it('requests a human acknowledgment when carrier omits answering machine detecti
   const { post } = await (await server()).chain()
   const xml = (await post('answer')).body
   expect(xml).toContain('continue')
-  expect(xml.replace(/<[^>]*>/g, ' ')).not.toMatch(/Elm|3B|1042/)
+  expect(xml.replace(/<[^>]*>/g, ' ')).not.toMatch(/Pine|3B|1042/)
 })
 
 it('never leaves a confirmed report without a ticket after an early hangup', async () => {
@@ -627,10 +629,12 @@ it('pairs one phone call with one web session while keeping prior reports privat
   expect((await session()).linked).toBe(true)
   await calls.advance(inbound, 'My dishwasher in 3B is broken, no leak.')
   await calls.advance(inbound, 'Yes')
+  await calls.advance(inbound, 'Maya Lin')
   await send('/voice/finish/relay')
   const board = await session()
   expect(board.tickets).toHaveLength(1)
   expect(board.tickets[0]!.unit).toBe('3B')
+  expect(board.tickets[0]!.residentName).toBe('Maya Lin')
   expect(JSON.stringify(board)).not.toMatch(/12025550123|2B|CAaaaa/)
   expect((await web2.session()).tickets).toHaveLength(0)
   const another = 'CA' + '5'.repeat(32)
@@ -781,6 +785,7 @@ it('Twilio browser registrations renew only for an authorized, active session wi
   await send('/voice/inbound', { From })
   await calls.advance(inbound, 'Water is dripping from the ceiling onto a light in 3B')
   await calls.advance(inbound, 'Yes')
+  await calls.advance(inbound, 'Maya Lin')
   await send('/voice/ivr/consent/0', { From, Digits: '1' })
   expect((await renew('f'.repeat(64))).status).toBe(403)
   expect((await renew()).token).toMatch(/^eyJ/)
@@ -1024,4 +1029,144 @@ it('uses Google Chirp 3 HD Generative voices in TwiML fallback and serves cached
   const fallbackConsent = (await fallback.digits('unit', '1')).body
   expect(fallbackConsent).not.toContain('<Play>')
   expect(fallbackConsent).toContain('voice="Google.en-US-Chirp3-HD-Aoede"')
+})
+
+it('normalizes nullable/missing model tool arguments while still blocking policy overrides', () => {
+  expect(
+    parseTurnToolArgs({
+      utterance: '',
+      facts: { category: 'water', water_active: true, water_source: null },
+      unit: 'Unit 3B',
+      language: null,
+      name: 'Maya Lin',
+    }, 'Water is leaking in Unit 3B'),
+  ).toEqual({
+    utterance: 'Water is leaking in Unit 3B',
+    patch: {
+      facts: { category: 'water', water_active: true },
+      unit: '3B',
+      name: 'Maya Lin',
+    },
+  })
+  expect(parseTurnToolArgs({ utterance: 'Yes' })).toEqual({
+    utterance: 'Yes',
+    patch: { facts: {} },
+  })
+  for (const bad of [{ utterance: 'hey', severity: 'P3' }, { utterance: 'hey', facts: { eta: 10 } }]) {
+    expect(() => parseTurnToolArgs(bad)).toThrow(/Forbidden policy override/)
+  }
+})
+
+it('collects resident name for dispatch brief, greets caller on callback, and streams all leg transcripts', async () => {
+  const { start, calls, send, digits, advance, create, ticket, s } = await server('gpt-live')
+  await start()
+  expect((await calls.advance(inbound, 'Water is leaking from the ceiling near a light in 3B.')).phase).toBe('confirm')
+  const askName = await calls.advance(inbound, 'Yes, correct')
+  expect(askName.phase).toBe('name')
+  expect(askName.reply).toContain('name')
+  expect((await calls.advance(inbound, 'My name is Maya Lin')).phase).toBe('consent')
+  await digits('consent', '1')
+  await digits('tech', '1')
+  await send('/voice/status', { CallStatus: 'completed' })
+  await advance(7500)
+  expect(create).toHaveBeenCalledTimes(1)
+  const techOpts = create.mock.calls[0]![0]!
+  const techBase = techOpts.url!.slice(0, -6)
+  const offerXml = (await send(techOpts.url!, { CallSid: tech, AnsweredBy: 'human' })).body
+  expect(offerXml).toContain('Maya Lin')
+  await send(techBase + 'decision', { CallSid: tech, Digits: '1' })
+  await send(techBase + 'eta', { CallSid: tech, Digits: '27' })
+  await send(techBase + 'confirm', { CallSid: tech, Digits: '1' })
+  await send(techBase + 'status', { CallSid: tech, CallStatus: 'completed' })
+  expect((await ticket()).residentName).toBe('Maya Lin')
+
+  await advance(6000)
+  expect(create).toHaveBeenCalledTimes(2)
+  const cbOpts = create.mock.calls[1]![0]!
+  const cbXml = (await send(cbOpts.url!, { CallSid: update, AnsweredBy: 'human' })).body
+  expect(cbXml).toContain('Hi Maya.')
+  expect(cbXml).toContain('27 minutes')
+
+  const evs = await s.events((await calls.get(inbound))!.scope)
+  expect(
+    evs.some(
+      (e) =>
+        e.kind === 'transcript.line' &&
+        (e.detail as { leg?: string; speaker?: string } | undefined)?.leg === 'callback' &&
+        e.text.includes('Hi Maya.'),
+    ),
+  ).toBe(true)
+})
+
+it('streams GPT-Live output transcript deltas instead of showing Nora replies ahead of voice', async () => {
+  const { app, start, env, calls } = await server('gpt-live')
+  const model = new EventEmitter()
+  const inject = (data: unknown) => model.emit('message', JSON.stringify(data))
+  Object.assign(model, {
+    readyState: 1,
+    send: (value: string) => {
+      const msg = JSON.parse(value)
+      if (msg.type === 'session.close') inject({ type: 'session.closed' })
+    },
+    close: () => model.emit('close'),
+  })
+  vi.spyOn(GPTLiveProvider.prototype, 'openModelSocket').mockResolvedValue(model as WebSocket)
+  const path = (await start()).match(/wss:\/\/nightjar.example(\/voice\/socket\/\w+)/)![1]!
+  const headers = {
+    'x-twilio-signature': twilio.getExpectedTwilioSignature(env.TWILIO_AUTH_TOKEN, env.PUBLIC_URL + path, {}),
+  }
+  const ws = await app.injectWS(path, { headers })
+  ws.send(JSON.stringify({ event: 'connected' }))
+  ws.send(
+    JSON.stringify({
+      event: 'start',
+      start: {
+        accountSid: env.TWILIO_ACCOUNT_SID,
+        callSid: inbound,
+        streamSid: 'MZ' + 'b'.repeat(32),
+        tracks: ['inbound'],
+        customParameters: {},
+        mediaFormat: { encoding: 'audio/x-mulaw', sampleRate: 8000, channels: 1 },
+      },
+    }),
+  )
+  await vi.waitFor(() => expect(GPTLiveProvider.prototype.openModelSocket).toHaveBeenCalled())
+  inject({ type: 'session.started' })
+  // Before Nora speaks, transcript should be empty rather than pre-seeded
+  expect(((await calls.read(inbound)).transcript ?? []).length).toBe(0)
+  inject({ type: 'session.output_transcript.delta', delta: 'Harborview Lofts ' })
+  await vi.waitFor(async () =>
+    expect((await calls.read(inbound)).transcript?.[0]).toMatchObject({ speaker: 'Nora', text: 'Harborview Lofts' }),
+  )
+  inject({ type: 'session.input_transcript.delta', delta: 'Water leak in 3B' })
+  inject({
+    type: 'response.event',
+    event: {
+      type: 'response.output_item.done',
+      item: {
+        type: 'function_call',
+        call_id: 'turn_stream_1',
+        name: 'report_turn',
+        status: 'completed',
+        arguments: JSON.stringify({
+          utterance: 'Water is leaking in 3B',
+          facts: { category: 'water', water_active: true },
+          unit: 'Unit 3B',
+        }),
+      },
+    },
+  })
+  // Right after report_turn returns say_verbatim, Resident line is present and Nora reply is NOT dumped early
+  await vi.waitFor(async () => expect((await calls.read(inbound)).turns).toBe(1))
+  expect((await calls.read(inbound)).transcript?.at(-1)?.speaker).toBe('Resident')
+  // As GPT-Live streams audio & output_transcript deltas, Nora's reply fills in incrementally
+  inject({ type: 'session.output_transcript.delta', delta: 'Stay away from water ' })
+  await vi.waitFor(async () =>
+    expect((await calls.read(inbound)).transcript?.at(-1)).toMatchObject({
+      speaker: 'Nora',
+      text: 'Stay away from water',
+    }),
+  )
+  inject({ type: 'session.input_transcript.delta', delta: 'I smell gas in my kitchen.' })
+  await vi.waitFor(async () => expect((await calls.read(inbound)).phase).toBe('done'), { timeout: 4000 })
 })

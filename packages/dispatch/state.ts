@@ -48,6 +48,7 @@ export type Ticket = {
   id: string
   ref: number
   unit: string
+  residentName?: string
   created: number
   updated: number
   language: Language

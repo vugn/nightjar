@@ -67,7 +67,7 @@ export function RosterView() {
     try {
       await request(id ? 'roster?id=' + encodeURIComponent(id) : 'roster', 'DELETE')
       await refreshSession()
-      setNotice(id ? 'Removed custom technician.' : 'Reset roster to Maple Court defaults.')
+      setNotice(id ? 'Removed custom technician.' : 'Reset roster to Harborview Lofts defaults.')
     } catch (err) {
       setError((err as Error).message)
     } finally {

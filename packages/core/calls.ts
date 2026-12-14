@@ -81,7 +81,7 @@ export class Calls {
         provider: 'pending',
         started: s.clock(),
         status: 'in-progress',
-        data: { ...initial(), transcript: [{ speaker: 'Nora', text: greeting.en, at: s.clock() }] },
+        data: { ...initial(), transcript: [] },
       })
       const peer = /^\+[1-9]\d{7,14}$/.test(from) ? digest(e.TWILIO_AUTH_TOKEN, 'peer:' + from) : null
       await s.insertCallerRole(sid, peer, role)
@@ -102,6 +102,7 @@ export class Calls {
       callback: allowed,
       technician: allowed && (!browser || !!session?.as_tech),
       autoTech: browser && !!session?.as_tech,
+      askName: true,
     }
   }
 
@@ -128,7 +129,36 @@ export class Calls {
     return call.data as Intake
   }
 
-  async advance(sid: string, phrase: string, patch?: Patch) {
+  async seedGreeting(sid: string) {
+    return this.store.write(async () => {
+      const call = await this.get(sid)
+      if (!call || call.ended || call.ticket || !call.data) return
+      const state = call.data as Intake
+      if (state.transcript?.length) return
+      await this.store.updateCallDataAndTicket(
+        sid,
+        { ...state, transcript: [{ speaker: 'Nora', text: greeting[state.language], at: call.started }] },
+        call.ticket,
+      )
+    })
+  }
+
+  async syncLiveTranscript(sid: string, lines: TranscriptLine[]) {
+    return this.store.write(async () => {
+      const call = await this.get(sid)
+      if (!call || call.ended || call.ticket || !call.data || !(await this.store.scope(call.scope))) return
+      const state = call.data as Intake
+      if (['done', 'consent', 'tech'].includes(state.phase)) return
+      if (state.transcript && lines.length < state.transcript.length) return
+      const same =
+        state.transcript?.length === lines.length &&
+        state.transcript.every((l, i) => l.speaker === lines[i]?.speaker && l.text === lines[i]?.text)
+      if (same) return
+      await this.store.updateCallDataAndTicket(sid, { ...state, transcript: lines }, call.ticket)
+    })
+  }
+
+  async advance(sid: string, phrase: string, patch?: Patch, opts?: { deferReply?: boolean }) {
     return this.store.write(async () => {
       const call = await this.get(sid)
       if (!call || call.ended || !(await this.store.scope(call.scope))) throw new Conflict('Call ended.')
@@ -149,9 +179,17 @@ export class Calls {
         }
       const seeded = previous.transcript?.length
         ? previous.transcript
-        : [{ speaker: 'Nora', text: previous.reply, at: call.started }]
-      const transcript = appendTranscriptLine(seeded, 'Resident', spoken, now)
-      return this.record(call, { ...next, transcript }, !['consent', 'tech'].includes(next.phase))
+        : opts?.deferReply
+          ? []
+          : [{ speaker: 'Nora', text: previous.reply, at: call.started }]
+      const cleanSpoken = spoken.trim()
+      const transcript =
+        opts?.deferReply && cleanSpoken && seeded.at(-1)?.speaker === 'Resident'
+          ? [...seeded.slice(0, -1), { speaker: 'Resident', text: cleanSpoken, at: seeded.at(-1)!.at }]
+          : appendTranscriptLine(seeded, 'Resident', spoken, now)
+      const appendReply =
+        !['consent', 'tech'].includes(next.phase) && (!opts?.deferReply || next.phase === 'done')
+      return this.record(call, { ...next, transcript }, appendReply)
     })
   }
 

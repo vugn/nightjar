@@ -8,7 +8,8 @@ import type { Role } from '../../../../packages/core/calls.ts'
 import { describeIssue } from '../../../../packages/triage/facts.ts'
 import { request, status } from '../lib/client-api.ts'
 import { useDesk } from './DeskProvider.tsx'
-import { PhoneDevice, type PhoneAlert, type PhoneCaption } from './PhoneDevice.tsx'
+import { LiveTranscriptPanel, type TranscriptEntry, type TranscriptLeg } from './LiveTranscriptPanel.tsx'
+import { PhoneDevice, type PhoneAlert } from './PhoneDevice.tsx'
 import { Verification } from './Phone.tsx'
 import type { OrbState } from './LiveVoiceOrb.tsx'
 
@@ -36,7 +37,6 @@ export function LiveCallStage({ onReplayDemo }: { onReplayDemo: () => void }) {
     if (data?.linked && dialRole === 'report') setDialRole('resident')
   }, [data?.linked, dialRole])
 
-  // Auto-open keypad during consent/tech DTMF confirmation unless toggled manually
   const autoKeypad =
     data?.intake?.phase === 'consent' ||
     data?.intake?.phase === 'tech' ||
@@ -81,33 +81,71 @@ export function LiveCallStage({ onReplayDemo }: { onReplayDemo: () => void }) {
     }
   }
 
-  // Merge live intake transcript + persistent ticket transcript/callback events across call legs
-  const persistentCaptions: PhoneCaption[] = []
+  // Merge live voice deltas + persistent multi-leg transcript events (inbound -> tech -> callback -> arrival)
+  const persistentEntries: TranscriptEntry[] = []
+  let hasInboundEvents = false
+  let hasCallbackLine = false
   if (voiceTicket) {
     for (const ev of data.events) {
       if (ev.ticket !== voiceTicket.id) continue
       if (ev.kind === 'transcript.line') {
-        const detail = ev.detail as { speaker?: string } | undefined
-        persistentCaptions.push({ id: 'ev-' + ev.id, speaker: detail?.speaker || 'Nora', text: ev.text })
-      } else if (ev.kind === 'callback.delivered') {
-        persistentCaptions.push({ id: 'cb-' + ev.id, speaker: 'Nora · Callback', text: ev.text })
+        const detail = ev.detail as { speaker?: string; leg?: TranscriptLeg } | undefined
+        const leg = detail?.leg ?? 'inbound'
+        if (leg === 'inbound') hasInboundEvents = true
+        if (leg === 'callback') hasCallbackLine = true
+        persistentEntries.push({
+          id: 'ev-' + ev.id,
+          speaker: detail?.speaker || 'Nora',
+          text: ev.text,
+          leg,
+          reveal: leg !== 'inbound' && (detail?.speaker?.startsWith('Nora') ?? false),
+        })
+      } else if (ev.kind === 'callback.delivered' && !hasCallbackLine) {
+        hasCallbackLine = true
+        persistentEntries.push({
+          id: 'cb-' + ev.id,
+          speaker: 'Nora · Callback',
+          text: ev.text,
+          leg: 'callback',
+          reveal: true,
+        })
       }
     }
   }
-  const intakeLines: PhoneCaption[] = (data.intake?.transcript ?? []).map((l, i) => ({
+
+  const ivrInbound =
+    data.calls.some((c) => c.leg === 'inbound' && c.ended === null && c.provider === 'ivr') ||
+    data.intake?.phase === 'consent' ||
+    data.intake?.phase === 'tech'
+
+  const intakeTranscript = data.intake?.transcript ?? []
+  const liveIntakeEntries: TranscriptEntry[] = intakeTranscript.map((l, i) => ({
     id: 'live-' + i + '-' + l.at,
     speaker: l.speaker,
     text: l.text,
+    leg: 'inbound',
+    streaming: i === intakeTranscript.length - 1 && !ivrInbound,
+    reveal: ivrInbound && l.speaker.startsWith('Nora'),
   }))
-  const combinedCaptions = data.intake
-    ? intakeLines.length > 0
-      ? intakeLines
-      : persistentCaptions
-    : persistentCaptions
 
-  // Derive single dynamic phone persona & state
-  let ownerLabel = 'RESIDENT PHONE · MAYA LIN · UNIT 3B'
-  let subLabel = hasTwilio ? 'Maple Court · Twilio Live' : 'Twilio offline'
+  const combinedEntries: TranscriptEntry[] = !data.intake
+    ? persistentEntries
+    : !voiceTicket
+      ? liveIntakeEntries
+      : hasInboundEvents
+        ? [...persistentEntries, ...liveIntakeEntries]
+        : [...liveIntakeEntries, ...persistentEntries]
+
+  const callerName = data.intake?.residentName || voiceTicket?.residentName
+  const callerUnit =
+    data.intake?.unit || (voiceTicket && voiceTicket.unit !== 'Unconfirmed' ? voiceTicket.unit : undefined)
+  const residentOwnerLabel =
+    'RESIDENT PHONE' +
+    (callerName ? ' · ' + callerName.toUpperCase() : '') +
+    (callerUnit ? ' · UNIT ' + callerUnit.toUpperCase() : '')
+
+  let ownerLabel = residentOwnerLabel
+  let subLabel = hasTwilio ? 'Harborview Lofts · Twilio Live' : 'Twilio offline'
   let callState: 'idle' | 'ringing' | 'active' | 'ended' = 'idle'
   let orbState: OrbState = 'idle'
   let orbLabel = hasTwilio ? 'Ready' : 'Offline'
@@ -122,7 +160,12 @@ export function LiveCallStage({ onReplayDemo }: { onReplayDemo: () => void }) {
       orbLabel = 'Incoming job'
       alertCard = {
         badge: 'LIVE TWILIO',
-        title: voiceTicket ? describeIssue(voiceTicket.triage.inputs) + ' · Unit ' + voiceTicket.unit : 'Job offer for Jordan',
+        title: voiceTicket
+          ? describeIssue(voiceTicket.triage.inputs) +
+            (callerName ? ' · ' + callerName : '') +
+            ' · Unit ' +
+            voiceTicket.unit
+          : 'Job offer for Jordan',
         subtitle: 'Tap Answer, press 1 to accept, then enter minutes followed by #.',
         tone: 'amber',
       }
@@ -171,9 +214,11 @@ export function LiveCallStage({ onReplayDemo }: { onReplayDemo: () => void }) {
           ? 'Connecting Twilio'
           : data.intake?.phase === 'consent' || data.intake?.phase === 'tech'
             ? 'Keypad confirmation'
-            : data.intake?.phase === 'confirm'
-              ? 'Check the address'
-              : 'Listening'
+            : data.intake?.phase === 'name'
+              ? 'Ask caller name'
+              : data.intake?.phase === 'confirm'
+                ? 'Check the address'
+                : 'Listening'
       if (data.intake) {
         alertCard = {
           badge: orbLabel,
@@ -223,8 +268,26 @@ export function LiveCallStage({ onReplayDemo }: { onReplayDemo: () => void }) {
     }
   }
 
+  const etaLabel =
+    voiceTicket?.eta && voiceTicket.eta > voiceTicket.updated
+      ? Math.max(1, Math.round((voiceTicket.eta - voiceTicket.updated) / 60000)) + ' min'
+      : undefined
+
+  const transcriptStatus =
+    callState === 'active'
+      ? activeLeg === 'tech'
+        ? 'Technician leg'
+        : activeLeg === 'callback'
+          ? 'Callback leg'
+          : 'Streaming live'
+      : callState === 'ringing'
+        ? 'Ringing'
+        : combinedEntries.length > 0
+          ? 'All legs saved'
+          : 'Ready'
+
   const dialerBlock = config.phone ? (
-    <div className="space-y-2.5 text-left">
+    <div className="space-y-2 text-left">
       <p className="m-0 text-xs text-[var(--ink-muted)]">
         Call US line{' '}
         <a className="num font-semibold text-[var(--accent)] underline" href={'tel:' + config.phone}>
@@ -241,7 +304,7 @@ export function LiveCallStage({ onReplayDemo }: { onReplayDemo: () => void }) {
           value={dialRole}
           disabled={busy}
           onChange={(e) => setDialRole(e.target.value as Role)}
-          className="h-10 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--ink)]"
+          className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--ink)]"
         >
           {!data.linked && <option value="report">Resident · New report</option>}
           <option value="resident">Resident · Check status</option>
@@ -252,15 +315,15 @@ export function LiveCallStage({ onReplayDemo }: { onReplayDemo: () => void }) {
           type="button"
           disabled={busy}
           onClick={() => void requestPin()}
-          className="inline-flex h-10 w-full items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-hover)]"
+          className="inline-flex h-9 w-full items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-hover)]"
         >
           Follow a phone call on this screen
         </button>
       </div>
       {pairCode && (
-        <div role="status" className="phonecode rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] p-2.5 text-center">
+        <div role="status" className="phonecode rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] p-2 text-center">
           <b className="block text-[11px] font-semibold text-[var(--ink)]">Dial and enter code on keypad</b>
-          <strong className="num block text-lg font-bold tracking-wider text-[var(--accent)]">
+          <strong className="num block text-base font-bold tracking-wider text-[var(--accent)]">
             {pairCode.code.slice(0, 4)} {pairCode.code.slice(4)}
           </strong>
         </div>
@@ -275,7 +338,6 @@ export function LiveCallStage({ onReplayDemo }: { onReplayDemo: () => void }) {
 
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--canvas)] text-[var(--ink)]">
-      {/* Minimal Live Top Bar */}
       <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -344,7 +406,7 @@ export function LiveCallStage({ onReplayDemo }: { onReplayDemo: () => void }) {
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-xl flex-1 flex-col items-center justify-center gap-4 px-4 py-6">
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-center gap-4 px-4 py-6">
         {judgeLocked ? (
           <section className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-sm">
             <div className="mb-4 flex items-center gap-2 text-[var(--accent)]">
@@ -395,114 +457,124 @@ export function LiveCallStage({ onReplayDemo }: { onReplayDemo: () => void }) {
             </div>
           </section>
         ) : (
-          <>
-            <PhoneDevice
-              wide
-              ownerLabel={ownerLabel}
-              subLabel={subLabel}
-              callState={callState}
-              orbState={orbState}
-              orbLabel={orbLabel}
-              alertCard={alertCard}
-              captions={callState === 'ringing' ? undefined : combinedCaptions}
-              showKeypad={callState === 'active' && keypadOpen}
-              onDigit={callState === 'active' ? (d) => phone.sendDigits(d) : undefined}
-              muted={phone.muted}
-              onToggleMute={callState === 'active' ? () => phone.toggleMute() : undefined}
-              onToggleKeypad={
-                callState === 'active'
-                  ? () => {
-                      setUserToggledKeypad(true)
-                      setKeypadOpen((k) => !k)
-                    }
-                  : undefined
-              }
-              soundEnabled
-              onAnswer={phone.phase === 'ringing' ? () => phone.accept() : undefined}
-              onDecline={phone.phase === 'ringing' ? () => phone.reject() : undefined}
-              onHangUp={callState === 'active' ? () => phone.disconnect() : undefined}
-              footerSlot={
-                callState === 'idle' || callState === 'ended' ? (
-                  <div className="space-y-3 pt-1">
-                    {!hasTwilio && (
-                      <button
-                        type="button"
-                        onClick={onReplayDemo}
-                        className="inline-flex h-10 w-full items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-4 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-hover)]"
-                      >
-                        Back to interactive demo
-                      </button>
-                    )}
-
-                    {phone.phase === 'ready' && (
-                      <button
-                        type="button"
-                        onClick={() => phone.disconnect()}
-                        className="inline-flex h-9 w-full items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-hover)]"
-                      >
-                        Disconnect
-                      </button>
-                    )}
-
-                    {config.browser && config.siteKey && !data.linked && !pairCode && (
-                      <div className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-3 text-left">
-                        {dialRole === 'report' &&
-                          (config.callbacks ? (
-                            <label className="flex items-start gap-2 text-xs text-[var(--ink)]">
-                              <input
-                                type="checkbox"
-                                checked={asTech}
-                                onChange={(e) => setAsTech(e.target.checked)}
-                                className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
-                              />
-                              <span>Be the technician (receive Jordan’s AI job offer in this browser)</span>
-                            </label>
-                          ) : (
-                            <p className="m-0 text-xs text-[var(--ink-muted)]">Demo callbacks are paused.</p>
-                          ))}
-                        <Verification siteKey={config.siteKey} theme={theme} verified={setProof} />
+          <div className="grid w-full max-w-[744px] grid-cols-1 items-start justify-items-center gap-6 lg:grid-cols-[312px_400px]">
+            <div className="flex w-full max-w-[312px] flex-col items-center gap-3">
+              <PhoneDevice
+                ownerLabel={ownerLabel}
+                subLabel={subLabel}
+                callState={callState}
+                orbState={orbState}
+                orbLabel={orbLabel}
+                alertCard={alertCard}
+                showKeypad={callState === 'active' && keypadOpen}
+                onDigit={callState === 'active' ? (d) => phone.sendDigits(d) : undefined}
+                muted={phone.muted}
+                onToggleMute={callState === 'active' ? () => phone.toggleMute() : undefined}
+                onToggleKeypad={
+                  callState === 'active'
+                    ? () => {
+                        setUserToggledKeypad(true)
+                        setKeypadOpen((k) => !k)
+                      }
+                    : undefined
+                }
+                soundEnabled
+                onAnswer={phone.phase === 'ringing' ? () => phone.accept() : undefined}
+                onDecline={phone.phase === 'ringing' ? () => phone.reject() : undefined}
+                onHangUp={callState === 'active' ? () => phone.disconnect() : undefined}
+                footerSlot={
+                  callState === 'idle' || callState === 'ended' ? (
+                    <div className="space-y-2.5 pt-1">
+                      {!hasTwilio && (
                         <button
                           type="button"
-                          disabled={!proof || busy}
-                          onClick={() => void phone.start(proof, asTech && config.callbacks && dialRole === 'report', dialRole)}
-                          className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] disabled:opacity-50"
+                          onClick={onReplayDemo}
+                          className="inline-flex h-10 w-full items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-4 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-hover)]"
                         >
-                          <Phone size={15} aria-hidden="true" />
-                          <span>Call Nora Live</span>
+                          Back to interactive demo
                         </button>
-                      </div>
-                    )}
+                      )}
 
-                    {dialerBlock &&
-                      (config.browser ? (
-                        <details className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-3 text-left">
-                          <summary className="cursor-pointer text-xs font-semibold text-[var(--ink)]">
-                            Dial from your phone instead
-                          </summary>
-                          <div className="mt-3">{dialerBlock}</div>
-                        </details>
-                      ) : (
-                        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-3">
-                          {dialerBlock}
+                      {phone.phase === 'ready' && (
+                        <button
+                          type="button"
+                          onClick={() => phone.disconnect()}
+                          className="inline-flex h-9 w-full items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-hover)]"
+                        >
+                          Disconnect
+                        </button>
+                      )}
+
+                      {config.browser && config.siteKey && !data.linked && !pairCode && (
+                        <div className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface-subtle)] p-2.5 text-left">
+                          {dialRole === 'report' &&
+                            (config.callbacks ? (
+                              <label className="flex items-start gap-2 text-[11px] leading-snug text-[var(--ink)]">
+                                <input
+                                  type="checkbox"
+                                  checked={asTech}
+                                  onChange={(e) => setAsTech(e.target.checked)}
+                                  className="mt-0.5 h-3.5 w-3.5 accent-[var(--accent)]"
+                                />
+                                <span>Be the technician (receive Jordan’s AI job offer in this browser)</span>
+                              </label>
+                            ) : (
+                              <p className="m-0 text-xs text-[var(--ink-muted)]">Demo callbacks are paused.</p>
+                            ))}
+                          <Verification siteKey={config.siteKey} theme={theme} verified={setProof} />
+                          <button
+                            type="button"
+                            disabled={!proof || busy}
+                            onClick={() => void phone.start(proof, asTech && config.callbacks && dialRole === 'report', dialRole)}
+                            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] disabled:opacity-50"
+                          >
+                            <Phone size={14} aria-hidden="true" />
+                            <span>Call Nora Live</span>
+                          </button>
                         </div>
-                      ))}
-                  </div>
-                ) : undefined
-              }
-            />
+                      )}
 
-            {voiceTicket && (
-              <Link
-                href="/tickets"
-                className="num inline-flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-xs font-medium text-[var(--ink-muted)] no-underline hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]"
-              >
-                <span>
-                  Ticket #{voiceTicket.ref} · {voiceTicket.triage.severity} · {status(voiceTicket.state)}
-                </span>
-                <span className="font-semibold text-[var(--accent)]">View full dispatch record</span>
-              </Link>
-            )}
-          </>
+                      {dialerBlock &&
+                        (config.browser ? (
+                          <details className="rounded-2xl border border-[var(--border)] bg-[var(--surface-subtle)] p-2.5 text-left">
+                            <summary className="cursor-pointer text-xs font-semibold text-[var(--ink)]">
+                              Dial from your phone instead
+                            </summary>
+                            <div className="mt-2.5">{dialerBlock}</div>
+                          </details>
+                        ) : (
+                          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-subtle)] p-2.5">
+                            {dialerBlock}
+                          </div>
+                        ))}
+                    </div>
+                  ) : undefined
+                }
+              />
+
+              {voiceTicket && (
+                <Link
+                  href="/tickets"
+                  className="num inline-flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-xs font-medium text-[var(--ink-muted)] no-underline hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]"
+                >
+                  <span>
+                    Ticket #{voiceTicket.ref} · {voiceTicket.triage.severity} · {status(voiceTicket.state)}
+                  </span>
+                  <span className="font-semibold text-[var(--accent)]">View full dispatch record</span>
+                </Link>
+              )}
+            </div>
+
+            <LiveTranscriptPanel
+              entries={combinedEntries}
+              active={callState === 'active' || callState === 'ringing'}
+              statusText={transcriptStatus}
+              callerName={callerName}
+              unit={callerUnit}
+              severity={voiceTicket?.triage.severity}
+              eta={etaLabel}
+            />
+          </div>
         )}
       </main>
     </div>

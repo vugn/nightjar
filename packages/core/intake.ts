@@ -6,16 +6,19 @@ import { copy, type Language } from '../scripts/index.ts'
 import type { Report } from './dispatch.ts'
 
 export const greeting = copy(
-  "Maple Court demo. I'm Nora, an AI assistant. What’s going on?",
-  'Demostración de Maple Court. Soy Nora, una asistente de IA. ¿Qué sucede?',
+  "Harborview Lofts demo. I'm Nora, an AI assistant. What’s going on?",
+  'Demostración de Harborview Lofts. Soy Nora, una asistente de IA. ¿Qué sucede?',
 )
-export type Phase = 'facts' | 'unit' | 'confirm' | 'consent' | 'tech' | 'done'
+export type Phase = 'facts' | 'unit' | 'confirm' | 'name' | 'consent' | 'tech' | 'done'
 export type TranscriptLine = { speaker: string; text: string; at: number }
 export type Intake = {
   phase: Phase
   language: Language
   facts: Facts
   unit?: string
+  residentName?: string
+  nameSkipped?: boolean
+  nameAttempts?: number
   confirmed?: boolean
   asked?: Question
   misses: number
@@ -29,7 +32,7 @@ export type Intake = {
   blocked?: boolean
   review?: boolean
 }
-export type Access = { callback: boolean; technician: boolean; autoTech?: boolean }
+export type Access = { callback: boolean; technician: boolean; autoTech?: boolean; askName?: boolean }
 export const initial = (language: Language = 'en'): Intake => ({
   phase: 'facts',
   facts: {},
@@ -43,8 +46,154 @@ export const patchSchema = z.strictObject({
   facts: factsSchema,
   unit: z.string().max(8).optional(),
   language: z.enum(['en', 'es']).optional(),
+  name: z.string().max(40).optional(),
 })
 export type Patch = z.infer<typeof patchSchema>
+
+const nonNameWords = new Set([
+  'a',
+  'about',
+  'an',
+  'and',
+  'apartment',
+  'apt',
+  'around',
+  'at',
+  'away',
+  'bad',
+  'broken',
+  'burning',
+  'call',
+  'calling',
+  'ceiling',
+  'cold',
+  'correct',
+  'dishwasher',
+  'emergency',
+  'feeling',
+  'fire',
+  'fix',
+  'flooded',
+  'flooding',
+  'for',
+  'from',
+  'gas',
+  'getting',
+  'gracias',
+  'having',
+  'hearing',
+  'hello',
+  'help',
+  'here',
+  'hi',
+  'home',
+  'hot',
+  'hurt',
+  'in',
+  'is',
+  'issue',
+  'it',
+  'leak',
+  'leaking',
+  'light',
+  'locked',
+  'may',
+  'me',
+  'my',
+  'name',
+  'no',
+  'none',
+  'not',
+  'nothing',
+  'null',
+  'ok',
+  'okay',
+  'on',
+  'outage',
+  'please',
+  'por',
+  'favor',
+  'problem',
+  'repair',
+  'report',
+  'reporting',
+  'right',
+  'room',
+  'scared',
+  'seeing',
+  'si',
+  'sick',
+  'smelling',
+  'smoke',
+  'sorry',
+  'sparks',
+  'stuck',
+  'sure',
+  'test',
+  'thank',
+  'thanks',
+  'that',
+  'the',
+  'there',
+  'this',
+  'uh',
+  'um',
+  'unit',
+  'unknown',
+  'urgent',
+  'water',
+  'with',
+  'yeah',
+  'yep',
+  'yes',
+])
+
+const skipNameRe = /\b(skip|anonymous|anonimo|prefer not|rather not|no name|omitir|prefiero no|sin nombre)\b/i
+
+function normalizeNameTokens(raw: string): string | undefined {
+  const cleaned = raw
+    .replace(/[^A-Za-zÀ-ÿ'’.\-\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!cleaned || cleaned.length < 2 || cleaned.length > 40) return undefined
+  const tokens = cleaned.split(' ').filter(Boolean)
+  if (tokens.length < 1 || tokens.length > 3) return undefined
+  if (tokens.some((t) => nonNameWords.has(t.toLowerCase()))) return undefined
+  return tokens.map((t) => (t === t.toLowerCase() ? t[0]!.toUpperCase() + t.slice(1) : t)).join(' ')
+}
+
+export function cleanName(raw?: string | null): string | undefined {
+  if (!raw) return undefined
+  const trimmed = raw
+    .trim()
+    .replace(/^(?:my name is|this is|i['’]?m|i am|call me|me llamo|soy|mi nombre es)\s+/i, '')
+    .replace(/[,!.?]+$/, '')
+    .trim()
+  if (!trimmed || skipNameRe.test(trimmed)) return undefined
+  if (/^(?:null|undefined|unknown|none|n\/a|na|caller|resident)$/i.test(trimmed)) return undefined
+  return normalizeNameTokens(trimmed)
+}
+
+export function extractName(text: string, expectingName: boolean): string | 'skip' | undefined {
+  if (skipNameRe.test(text)) return 'skip'
+  const explicit = text.match(
+    /(?:my name is|this is|i['’]?m|i am|call me|me llamo|soy|mi nombre es)\s+([A-Za-zÀ-ÿ'’.\-]{2,20}(?:\s+[A-Za-zÀ-ÿ'’.\-]{2,20}){0,2})(?=\s*(?:[,.;!?]|$|\b(?:in|at|unit|apartment|apt|and|from|calling|reporting|please|thanks|thank)\b))/i,
+  )
+  if (explicit?.[1]) {
+    const candidate = cleanName(explicit[1])
+    if (candidate) return candidate
+  }
+  if (!expectingName) return undefined
+  const bare = text
+    .trim()
+    .replace(/^(?:yes|yeah|sure|ok|okay|hi|hello|hola|si|sí|well|uh|um|it['’]?s|its|name is)[,\s]+/i, '')
+    .replace(/[,\s]+(?:please|thank you|thanks|gracias)[.!?\s]*$/i, '')
+    .replace(/[.!?]+$/, '')
+    .trim()
+  if (/\b(water|leak|leaking|gas|smoke|fire|ceiling|dishwasher|unit|apartment|emergency|burning|sparks)\b/i.test(bare))
+    return undefined
+  return cleanName(bare)
+}
 const fold = (text: string) =>
   text
     .toLowerCase()
@@ -201,10 +350,12 @@ export function extract(text: string, state: Intake): Patch {
     .replace(/\bbee\b/g, 'b')
     .replace(/\bsee\b/g, 'c')
   const unit = normalized.match(/\b([1-9])\s*[- ]?([a-z])\b/i)
+  const name = extractName(text, state.phase === 'name')
   return {
     facts: f,
     language: es ? 'es' : undefined,
     unit: unit ? unit[1] + unit[2]!.toUpperCase() : undefined,
+    ...(name && name !== 'skip' ? { name } : {}),
   }
 }
 
@@ -244,6 +395,12 @@ export function turn(previous: Intake, text: string, access: Access, model?: Pat
     state.tech = undefined
     state.unit = roster.units.includes(unit) ? unit : undefined
   }
+  const detectedName = cleanName(model?.name) ?? extractName(text, previous.phase === 'name')
+  if (detectedName === 'skip' && previous.phase === 'name') state.nameSkipped = true
+  else if (detectedName && detectedName !== 'skip') {
+    state.residentName = detectedName
+    state.nameSkipped = undefined
+  }
   state.facts = mergeFacts(state.facts, patch)
   if (state.unit) state.facts.ground_floor = state.unit.startsWith('1')
   if (previous.asked) {
@@ -280,18 +437,39 @@ export function turn(previous: Intake, text: string, access: Access, model?: Pat
     state.reply =
       prefix +
       say(
-        'Which apartment at Maple Court? For this demo you can say 3 B.',
-        '¿Qué apartamento de Maple Court? Para esta prueba puede decir 3 B.',
+        'Which apartment at Harborview Lofts? For this demo you can say 3 B.',
+        '¿Qué apartamento de Harborview Lofts? Para esta prueba puede decir 3 B.',
       )
   } else if (!state.confirmed) {
     state.phase = 'confirm'
     state.reply =
       prefix +
       say(
-        'Unit ' + state.unit + ' at 42 Elm Street, is that right?',
-        '¿Apartamento ' + state.unit + ' en el 42 de la calle Elm, correcto?',
+        'Unit ' + state.unit + ' at 214 Pine Street, is that right?',
+        '¿Apartamento ' + state.unit + ' en el 214 de la calle Pine, correcto?',
       )
+  } else if (
+    access.askName &&
+    !state.residentName &&
+    !state.nameSkipped &&
+    (previous.phase !== 'name' || (state.nameAttempts ?? 0) < 1)
+  ) {
+    const retryName = previous.phase === 'name'
+    state.phase = 'name'
+    state.nameAttempts = retryName ? 1 : 0
+    state.reply =
+      prefix +
+      (retryName
+        ? say(
+            'Sorry, what is your name for the work order, or say skip?',
+            'Disculpe, ¿cuál es su nombre para el aviso o diga omitir?',
+          )
+        : say(
+            'Thanks. What’s your name for the work order?',
+            'Gracias. ¿Cuál es su nombre para la orden de trabajo?',
+          ))
   } else {
+    if (access.askName && !state.residentName && previous.phase === 'name') state.nameSkipped = true
     const needsCall = result.dispatchNow && !state.human && !result.matchedRules.includes('R12')
     if (previous.phase === 'consent') state.consent = permission(s)
     if (previous.phase === 'tech') state.tech = permission(s)
@@ -335,6 +513,7 @@ export function toReport(state: Intake, call?: string): Report {
   if (state.phase !== 'done') throw Error('Intake is incomplete')
   return {
     unit: state.unit ?? '',
+    ...(state.residentName ? { residentName: state.residentName } : {}),
     language: state.language,
     facts: state.facts,
     channel: call ? 'voice' : 'guided',

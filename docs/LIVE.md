@@ -68,7 +68,7 @@ When an eligible job has reached a manager, use **Manager · Brief & approvals**
 
 Use the [acceptance sheet](CALL_TESTS.md) for the full rehearsal, including negative tests, backup paths and failure recovery.
 
-1. Call from an authorized test phone or a browser. Introduce a fictional ceiling leak next to a light at Maple Court, 3B. Check that safety comes before location confirmation.
+1. Call from an authorized test phone or a browser. Introduce a fictional ceiling leak next to a light at Harborview Lofts, 3B. Check that safety comes before location confirmation.
 2. Try a routine dishwasher issue and a gas odor. A gas report must end with the safety script, without waiting for an address. Nobody is sent.
 3. Enable `DEMO_CALLBACKS_ENABLED=true` only when ready for charges. For a browser check **Be the technician**. At the separate resident update prompt use the keypad, 1 to accept or 2 to decline. Speech or silence cannot authorize return calls. Approved phones have a second keypad choice for the technician role. Alex and Priya are always simulated. Answer the return call as Jordan, press 1, type 35 followed by #, then press 1. Wait for the resident update.
 4. For phone returns, add only pre-authorized US or Canadian test numbers in `PSTN_TEST_NUMBERS`. An exact inbound caller match, a US/CA origin and consent are required. Configure restrictive [Twilio Geo Permissions](https://www.twilio.com/docs/voice/api/dialing-permissions-resources) too. Never open returns to arbitrary callers.

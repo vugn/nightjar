@@ -44,7 +44,7 @@ export function LandingView() {
           >
             <div className="space-y-4">
               <div className="flex items-center justify-between text-xs font-medium text-[var(--ink-muted)]">
-                <span>Maple Court · 42 Elm St</span>
+                <span>Harborview Lofts · 214 Pine St</span>
                 <span className="num text-[var(--accent)]">Live Voice Flow</span>
               </div>
 
@@ -83,7 +83,7 @@ export function LandingView() {
         </section>
 
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-6 text-xs text-[var(--ink-muted)]">
-          <span>Maple Court demo property. For real emergencies in the US, call 911.</span>
+          <span>Harborview Lofts demo property. For real emergencies in the US, call 911.</span>
           <div className="flex items-center gap-4">
             <Link href="/tickets" className="text-[var(--ink-muted)] no-underline hover:text-[var(--ink)]">
               Records

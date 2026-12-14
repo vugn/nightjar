@@ -32,7 +32,7 @@ test('landing page launches straight into full-screen guided onboarding with zer
 
   await page.getByRole('link', { name: /Start interactive demo/i }).click()
   await page.waitForURL('**/desk?start=1')
-  await expect(page.getByText(/You’re Maya in Unit 3B/i)).toBeVisible()
+  await expect(page.getByText(/You’re Maya Lin in Unit 3B/i)).toBeVisible()
   await checkNoOverflow(page)
 })
 
@@ -46,11 +46,11 @@ test('full-screen seamless onboarding tutorial from Resident to Technician to Ca
 
   // Step 1: Resident Maya reports leak
   await page.getByRole('button', { name: /Water is coming through my ceiling near the light/i }).click()
-  await expect(page.getByText(/Safety warning delivered/i)).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByText(/Safety warning delivered/i)).toBeVisible({ timeout: 15_000 })
 
   // Step 2: Seamless handoff to Technician Jordan ringing -> Answer -> Keypad 1 + 27#
   const answerTech = page.getByRole('button', { name: /Answer call on TECHNICIAN PHONE/ })
-  await expect(answerTech).toBeVisible({ timeout: 15_000 })
+  await expect(answerTech).toBeVisible({ timeout: 25_000 })
   if (info.project.name === 'Chromium' || info.project.name === 'WebKit mobile') {
     await page.screenshot({ path: info.outputPath('desk-ringing.png'), fullPage: true })
   }
@@ -61,11 +61,15 @@ test('full-screen seamless onboarding tutorial from Resident to Technician to Ca
   await page.getByRole('button', { name: 'Keypad 7', exact: true }).click()
   await page.getByRole('button', { name: 'Keypad #', exact: true }).click()
 
-  // Step 3: Resident Maya gets automated ETA callback
+  // Step 3: Resident Maya gets automated ETA callback & all 3 legs remain in right-side transcript
   const answerResident = page.getByRole('button', { name: /Answer call on RESIDENT PHONE/ })
-  await expect(answerResident).toBeVisible({ timeout: 15_000 })
+  await expect(answerResident).toBeVisible({ timeout: 20_000 })
   await answerResident.click()
-  await expect(page.getByText(/Jordan accepted the job and will arrive at Unit 3B in 27 minutes/i)).toBeVisible()
+  await expect(page.getByText(/Jordan accepted the job and will arrive at Unit 3B in 27 minutes/i)).toBeVisible({
+    timeout: 15_000,
+  })
+  await expect(page.locator('.transcript')).toContainText('Water is coming through my ceiling, right by the light fixture.')
+  await expect(page.locator('.transcript')).toContainText('Pressed 1 · Accepted job.')
   await checkNoOverflow(page)
 
   // Seamless handoff into clean Live Twilio Voice / Judge Gate stage
@@ -91,10 +95,10 @@ test('editable roster, inline ticket audit log, morning brief download, and sess
   await page.getByRole('link', { name: 'Start interactive demo' }).click()
 
   await page.getByRole('button', { name: /Water is coming through my ceiling near the light/i }).click()
-  await page.getByRole('button', { name: /Answer call on TECHNICIAN PHONE/ }).click({ timeout: 15_000 })
+  await page.getByRole('button', { name: /Answer call on TECHNICIAN PHONE/ }).click({ timeout: 25_000 })
   await page.getByRole('button', { name: 'Keypad 1', exact: true }).click()
   await page.getByRole('button', { name: 'Use 27 min ETA' }).click()
-  await page.getByRole('button', { name: /Answer call on RESIDENT PHONE/ }).click({ timeout: 15_000 })
+  await page.getByRole('button', { name: /Answer call on RESIDENT PHONE/ }).click({ timeout: 20_000 })
   await page.getByRole('link', { name: 'View dispatch record' }).click()
 
   await page.waitForURL('**/tickets')

@@ -211,8 +211,8 @@ export class Outbound {
     const logTurn = (speaker: string, text: string) =>
       s.log(c.scope, t, 'transcript.line', text, 'twilio', { speaker, at: s.clock(), leg: c.leg })
     const announce = say(
-      "Hi, I'm Nora, the Maple Court AI demo assistant. ",
-      'Hola, soy Nora, la asistente de IA de Maple Court. ',
+      "Hi, I'm Nora, the Harborview Lofts AI demo assistant. ",
+      'Hola, soy Nora, la asistente de IA de Harborview Lofts. ',
     )
     const ask = async (next: string, text: string, multi = false) => {
       const v = voice()
@@ -247,9 +247,15 @@ export class Outbound {
     if (c.leg === 'callback') {
       if (!first || !t.consent || t.callback !== 'pending' || c.token !== 'callback:' + t.round)
         return goodbye()
+      const callerFirst = t.residentName?.split(' ')[0]
+      const greetingName = callerFirst
+        ? say('Hi ' + callerFirst + '. ', 'Hola ' + callerFirst + '. ')
+        : ''
+      const spokenUpdate = say('Ticket ', 'Aviso ') + t.ref + '. ' + greetingName + updateText(t, s.clock())
       await s.updateCallDataAndTicket(c.sid, 'update', c.ticket)
+      await logTurn('Nora · Callback', spokenUpdate)
       await s.log(c.scope, t, 'callback.sent', updateText(t, s.clock()), 'twilio')
-      return endSpeech(intro + say('Ticket ', 'Aviso ') + t.ref + '. ' + updateText(t, s.clock()))
+      return endSpeech(intro + spokenUpdate)
     }
     if (c.leg === 'arrival') {
       if (!t.consent || t.state !== 'ARRIVAL_CHECK' || c.token !== String(t.round)) return goodbye()

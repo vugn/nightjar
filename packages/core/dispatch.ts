@@ -16,6 +16,7 @@ import { uid, type Job, type Store } from '../db/interface.ts'
 
 export type Report = {
   unit: string
+  residentName?: string
   facts: Facts
   language: Language
   channel: Scenario
@@ -50,6 +51,7 @@ export function brief(t: Ticket) {
   const f = t.triage.inputs
   return (
     describeIssue(f) +
+    (t.residentName ? ' reported by ' + t.residentName : '') +
     ' at ' +
     roster.address +
     ', unit ' +
@@ -132,6 +134,7 @@ export class Dispatcher {
       })
       if (same && !p0) {
         same.reports++
+        if (!same.residentName && input.residentName) same.residentName = input.residentName
         if (managerOnly) same.managerOnly = true
         if (!input.linkedLeak && !input.consent && same.consent) {
           same.consent = false
@@ -205,6 +208,7 @@ export class Dispatcher {
         language: input.language,
         channel: input.channel,
         unit: input.unit || 'Unconfirmed',
+        ...(input.residentName ? { residentName: input.residentName } : {}),
         reports: 1,
         consent: !p0 && input.consent,
         playTech: !p0 && !!input.playTech,

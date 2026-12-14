@@ -294,8 +294,10 @@ test('browser resident → Agent Connect → private offer → confirmed ETA →
     await expect(page.locator('.transcript').first()).toContainText(
       'Water is dripping through the ceiling by an outlet in 3B.',
     )
-    await expect(page.locator('.intake-prompt')).toContainText('42 Elm Street')
+    await expect(page.locator('.intake-prompt')).toContainText('214 Pine Street')
     report('Yes', 'second')
+    await expect(page.getByText('Ask caller name').first()).toBeVisible()
+    report('Maya Lin', 'third')
     await closed
     expect(await post('/voice/finish/gpt-live')).toContain('consent/0')
     await expect(page.getByText('Keypad confirmation').first()).toBeVisible()
@@ -343,6 +345,7 @@ test('browser resident → Agent Connect → private offer → confirmed ETA →
       }
     }
     const tech = await answer(1)
+    await expect(page.getByText(/RESIDENT PHONE|TECHNICIAN PHONE · JORDAN LEE/)).toBeVisible()
     await expect(page.locator('.transcript').last()).toContainText(
       'Water is dripping through the ceiling by an outlet in 3B.',
     )
@@ -356,6 +359,10 @@ test('browser resident → Agent Connect → private offer → confirmed ETA →
     expect(resident.body).toContain('27 minutes')
     await resident.hangup()
     await expect(page.getByRole('link', { name: /View full dispatch record/i })).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText('RESIDENT PHONE · MAYA LIN · UNIT 3B')).toBeVisible()
+    await expect(page.locator('.transcript').last()).toContainText(
+      'Water is dripping through the ceiling by an outlet in 3B.',
+    )
     await expect(page.locator('.transcript').last()).toContainText('27 minutes')
     await expect(page.locator('.transcript').last()).toContainText('Jordan accepted')
     await press('Disconnect')

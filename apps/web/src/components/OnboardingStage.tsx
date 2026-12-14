@@ -6,7 +6,8 @@ import { ArrowRight, Check, Moon, RotateCcw, Sun, Volume2, VolumeX } from 'lucid
 import { active } from '../../../../packages/dispatch/state.ts'
 import { request } from '../lib/client-api.ts'
 import { useDesk } from './DeskProvider.tsx'
-import { PhoneDevice, type PhoneCaption, type PhoneAlert } from './PhoneDevice.tsx'
+import { LiveTranscriptPanel, type TranscriptEntry, type TranscriptLeg } from './LiveTranscriptPanel.tsx'
+import { PhoneDevice, type PhoneAlert } from './PhoneDevice.tsx'
 import type { OrbState } from './LiveVoiceOrb.tsx'
 
 type Beat =
@@ -29,6 +30,22 @@ const CLIP_FILES = {
   callback: '/audio/demo/07-nora-callback.mp3',
 } as const
 
+const TEXTS = {
+  greeting: 'Harborview Lofts night line. I’m Nora, an AI assistant. What’s going on?',
+  residentLeak: 'Hi, this is Maya Lin in Unit 3B. Water is coming through my ceiling, right by the light fixture.',
+  noraTriage:
+    'Thanks, Maya. Stay away from the water and light switches. That’s a P1 electrical hazard. I’m calling our on-call plumber now and I’ll call you right back with their ETA.',
+  techOffer:
+    'Hi Jordan, it’s Nora. P1 ceiling leak reported by Maya Lin near a light fixture at 214 Pine Street, Unit 3B. Press 1 to accept.',
+  askEta: 'Great. Enter your arrival time in minutes and press pound.',
+} as const
+
+function wordsSlice(fullText: string, ratio: number): string {
+  const words = fullText.trim().split(/\s+/)
+  const count = Math.max(1, Math.min(words.length, Math.ceil(words.length * ratio)))
+  return count >= words.length ? fullText : words.slice(0, count).join(' ')
+}
+
 export function OnboardingStage({
   autoPlay = false,
   onComplete,
@@ -40,60 +57,175 @@ export function OnboardingStage({
   const [beat, setBeat] = useState<Beat>('resident-prompt')
   const [soundOn, setSoundOn] = useState(true)
   const [triageShown, setTriageShown] = useState(false)
+  const [triageAudioDone, setTriageAudioDone] = useState(false)
+  const [confirmAudioDone, setConfirmAudioDone] = useState(false)
   const [demoTicketId, setDemoTicketId] = useState<string | undefined>(undefined)
   const [etaDigits, setEtaDigits] = useState('')
   const [confirmedEta, setConfirmedEta] = useState(27)
-  const [captions, setCaptions] = useState<PhoneCaption[]>([
+  const [entries, setEntries] = useState<TranscriptEntry[]>(() => [
     {
       id: 'g1',
       speaker: 'Nora',
-      text: 'Maple Court night line. I’m Nora, an AI assistant. What’s going on?',
+      text: autoPlay ? 'Harborview Lofts' : TEXTS.greeting,
+      leg: 'inbound',
+      streaming: autoPlay,
     },
   ])
   const [replayNotice, setReplayNotice] = useState(false)
 
   const audioRef = useRef<HTMLAudioElement | null>(null)
+  const playIdRef = useRef(0)
+  const rafRef = useRef<number | null>(null)
+  const fallbackTimerRef = useRef<number | null>(null)
+  const activeClipRef = useRef<{ entryId: string; fullText: string; onDone?: () => void } | null>(null)
   const greetedRef = useRef(false)
-  const triagePlayedRef = useRef(false)
 
-  const stopAudio = useCallback(() => {
-    const el = audioRef.current
-    if (el) {
-      el.pause()
-      el.currentTime = 0
+  const upsertEntry = useCallback(
+    (entryId: string, speaker: string, text: string, leg: TranscriptLeg, streaming: boolean) => {
+      setEntries((prev) => {
+        const idx = prev.findIndex((e) => e.id === entryId)
+        if (idx === -1) return [...prev, { id: entryId, speaker, text, leg, streaming }]
+        const next = [...prev]
+        next[idx] = { ...next[idx]!, speaker, text, leg, streaming }
+        return next
+      })
+    },
+    [],
+  )
+
+  const clearTimersAndAudio = useCallback((completeCurrentCallback: boolean) => {
+    playIdRef.current += 1
+    if (rafRef.current !== null && typeof window !== 'undefined') {
+      window.cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
+    if (fallbackTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearInterval(fallbackTimerRef.current)
+      fallbackTimerRef.current = null
+    }
+    const audio = audioRef.current
+    if (audio) {
+      audio.ontimeupdate = null
+      audio.onended = null
+      audio.onerror = null
+      audio.pause()
+      audio.currentTime = 0
+    }
+    const active = activeClipRef.current
+    activeClipRef.current = null
+    if (active) {
+      setEntries((prev) =>
+        prev.map((e) => (e.id === active.entryId ? { ...e, text: active.fullText, streaming: false } : e)),
+      )
+      if (completeCurrentCallback) active.onDone?.()
     }
   }, [])
 
-  const playClip = useCallback(
-    (src: string) => {
-      if (!soundOn || typeof window === 'undefined') return
+  const stopPlayback = useCallback(() => {
+    clearTimersAndAudio(false)
+  }, [clearTimersAndAudio])
+
+  const playClipSynced = useCallback(
+    (
+      src: string,
+      entryId: string,
+      speaker: string,
+      leg: TranscriptLeg,
+      fullText: string,
+      onDone?: () => void,
+    ) => {
+      clearTimersAndAudio(false)
+      const token = playIdRef.current
+      activeClipRef.current = { entryId, fullText, onDone }
+
+      const runFallbackTimer = () => {
+        if (playIdRef.current !== token || typeof window === 'undefined') return
+        const words = fullText.trim().split(/\s+/)
+        let idx = 1
+        upsertEntry(entryId, speaker, wordsSlice(fullText, idx / words.length), leg, true)
+        const stepMs = Math.max(18, Math.min(34, Math.floor(850 / Math.max(1, words.length))))
+        fallbackTimerRef.current = window.setInterval(() => {
+          if (playIdRef.current !== token) return
+          idx += 1
+          if (idx >= words.length) {
+            if (fallbackTimerRef.current !== null) {
+              window.clearInterval(fallbackTimerRef.current)
+              fallbackTimerRef.current = null
+            }
+            activeClipRef.current = null
+            upsertEntry(entryId, speaker, fullText, leg, false)
+            onDone?.()
+            return
+          }
+          upsertEntry(entryId, speaker, wordsSlice(fullText, idx / words.length), leg, true)
+        }, stepMs)
+      }
+
+      if (!soundOn || typeof window === 'undefined') {
+        runFallbackTimer()
+        return
+      }
+
       try {
-        stopAudio()
         const audio = audioRef.current ?? new Audio()
         audioRef.current = audio
         audio.src = src
-        void audio.play().catch(() => {})
-      } catch {}
+        upsertEntry(entryId, speaker, wordsSlice(fullText, 0.08), leg, true)
+
+        const syncFromAudio = () => {
+          if (playIdRef.current !== token) return
+          const dur = audio.duration
+          const ratio = dur > 0 && Number.isFinite(dur) ? Math.min(1, audio.currentTime / (dur * 0.94)) : 0.08
+          upsertEntry(entryId, speaker, wordsSlice(fullText, Math.max(0.08, ratio)), leg, ratio < 1)
+          if (!audio.paused && !audio.ended) {
+            rafRef.current = window.requestAnimationFrame(syncFromAudio)
+          }
+        }
+
+        audio.ontimeupdate = syncFromAudio
+        audio.onended = () => {
+          if (playIdRef.current !== token) return
+          if (rafRef.current !== null) {
+            window.cancelAnimationFrame(rafRef.current)
+            rafRef.current = null
+          }
+          activeClipRef.current = null
+          upsertEntry(entryId, speaker, fullText, leg, false)
+          onDone?.()
+        }
+        audio.onerror = () => {
+          if (playIdRef.current !== token) return
+          runFallbackTimer()
+        }
+
+        const p = audio.play()
+        if (p) {
+          p.then(() => {
+            if (playIdRef.current === token) rafRef.current = window.requestAnimationFrame(syncFromAudio)
+          }).catch(() => {
+            if (playIdRef.current === token) runFallbackTimer()
+          })
+        }
+      } catch {
+        runFallbackTimer()
+      }
     },
-    [soundOn, stopAudio],
+    [clearTimersAndAudio, soundOn, upsertEntry],
   )
 
   useEffect(() => {
-    return () => {
-      const el = audioRef.current
-      if (el) el.pause()
-    }
-  }, [])
+    return () => clearTimersAndAudio(false)
+  }, [clearTimersAndAudio])
 
-  // Play greeting once when entering directly from Start interactive demo
+  // Play initial greeting synced into transcript when entering from Start interactive demo
   useEffect(() => {
-    if (autoPlay && beat === 'resident-prompt' && soundOn && !greetedRef.current) {
+    if (autoPlay && beat === 'resident-prompt' && !greetedRef.current) {
       greetedRef.current = true
-      playClip(CLIP_FILES.greeting)
+      playClipSynced(CLIP_FILES.greeting, 'g1', 'Nora', 'inbound', TEXTS.greeting)
     }
-  }, [autoPlay, beat, soundOn, playClip])
+  }, [autoPlay, beat, playClipSynced])
 
-  // Soft dual-tone ringtone pulse while incoming calls ring
+  // Soft dual-tone ringtone while incoming phone calls ring
   const isRinging = beat === 'tech-ringing' || beat === 'callback-ringing'
   useEffect(() => {
     if (!isRinging || !soundOn || typeof window === 'undefined') return
@@ -133,106 +265,83 @@ export function OnboardingStage({
   const boundTicket = demoTicketId ? session?.data.tickets.find((t) => t.id === demoTicketId) : undefined
   const activeOffer = boundTicket ? active(boundTicket) : undefined
 
-  // Resident safety warning timing + smooth handoff to Jordan ringing
+  // Wait until BOTH Nora finishes speaking triage warning AND backend offer is ringing before switching phones
   useEffect(() => {
-    if (beat !== 'resident-routing') return
-    if (!triageShown) {
-      const t = window.setTimeout(() => {
-        setTriageShown(true)
-        setCaptions((prev) => [
-          ...prev,
-          {
-            id: 'n-triage',
-            speaker: 'Nora',
-            text: 'Stay away from the water and light switches. That’s a P1 electrical hazard. I’m calling our on-call plumber now and I’ll call you right back with their ETA.',
-          },
-        ])
-        if (!triagePlayedRef.current) {
-          triagePlayedRef.current = true
-          playClip(CLIP_FILES.noraTriage)
-        }
-      }, 1100)
-      return () => window.clearTimeout(t)
-    }
+    if (beat !== 'resident-routing' || !triageAudioDone) return
     if (activeOffer?.status === 'OFFERED' && !activeOffer.simulated) {
       const t = window.setTimeout(() => {
-        stopAudio()
+        stopPlayback()
         setBeat('tech-ringing')
-      }, 500)
+      }, 350)
       return () => window.clearTimeout(t)
     }
-  }, [beat, triageShown, activeOffer?.status, activeOffer?.simulated, playClip, stopAudio])
+  }, [beat, triageAudioDone, activeOffer?.status, activeOffer?.simulated, stopPlayback])
 
-  // Hand off from Technician confirmed -> Resident callback ringing
+  // Wait until BOTH Jordan confirmation speech ends AND callback is delivered before ringing Maya back
   useEffect(() => {
-    if (beat !== 'tech-confirmed') return
+    if (beat !== 'tech-confirmed' || !confirmAudioDone) return
     if (boundTicket?.callback === 'delivered') {
       const t = window.setTimeout(() => {
-        stopAudio()
+        stopPlayback()
         setBeat('callback-ringing')
-      }, 1200)
+      }, 450)
       return () => window.clearTimeout(t)
     }
-  }, [beat, boundTicket?.callback, stopAudio])
+  }, [beat, confirmAudioDone, boundTicket?.callback, stopPlayback])
 
   function startResidentReport() {
     if (busy || beat !== 'resident-prompt') return
-    setCaptions((prev) => [
-      ...prev,
-      {
-        id: 'res-leak',
-        speaker: 'Maya (Resident)',
-        text: 'Water is coming through my ceiling, right by the light fixture in Unit 3B.',
-      },
-    ])
-    playClip(CLIP_FILES.residentLeak)
-    triagePlayedRef.current = false
     setTriageShown(false)
+    setTriageAudioDone(false)
     setBeat('resident-routing')
     void send({ kind: 'demo', scenario: 'leak', guided: true })
       .then((res) => setDemoTicketId(res.id))
       .catch(() => {})
+
+    // Finish Maya's spoken leak clip cleanly BEFORE Nora responds with P1 safety triage
+    playClipSynced(CLIP_FILES.residentLeak, 'res-leak', 'Maya Lin', 'inbound', TEXTS.residentLeak, () => {
+      setTriageShown(true)
+      playClipSynced(CLIP_FILES.noraTriage, 'n-triage', 'Nora', 'inbound', TEXTS.noraTriage, () => {
+        setTriageAudioDone(true)
+      })
+    })
   }
 
   function answerTechOffer() {
-    stopAudio()
-    setCaptions([
-      {
-        id: 't-offer',
-        speaker: 'Nora',
-        text: 'Hi Jordan, it’s Nora. P1 ceiling leak near a light fixture at 42 Elm Street, Unit 3B. Press 1 to accept.',
-      },
-    ])
     setEtaDigits('')
     setBeat('tech-offer')
-    playClip(CLIP_FILES.techOffer)
+    playClipSynced(CLIP_FILES.techOffer, 't-offer', 'Nora · Dispatch', 'tech', TEXTS.techOffer)
   }
 
   async function declineTechOffer() {
     if (!boundTicket || !activeOffer || busy) return
-    stopAudio()
+    stopPlayback()
     await send({ kind: 'respond', id: boundTicket.id, token: activeOffer.id, accept: false }).catch(() => {})
-    setCaptions([
-      {
-        id: 't-dec',
-        speaker: 'Nora',
-        text: 'Offer declined. Escalating to on-call backup and property manager.',
-      },
-    ])
+    upsertEntry(
+      't-dec',
+      'Nora · Dispatch',
+      'Offer declined. Escalating to on-call backup and property manager.',
+      'tech',
+      false,
+    )
     setBeat('done')
   }
 
   async function submitEta(minutes: number) {
     if (!boundTicket || !activeOffer || busy) return
-    stopAudio()
     setConfirmedEta(minutes)
+    setConfirmAudioDone(false)
     setBeat('tech-confirmed')
-    setCaptions((prev) => [
-      ...prev,
-      { id: 't-eta', speaker: 'Jordan', text: 'Entered ' + minutes + ' min ETA.' },
-      { id: 't-done', speaker: 'Nora', text: 'Got it, ' + minutes + ' minutes. Calling the resident back now.' },
-    ])
-    playClip(CLIP_FILES.techConfirmed)
+    upsertEntry('t-eta', 'Jordan Lee', 'Entered ' + minutes + ' min ETA.', 'tech', false)
+    const spoken = 'Got it, ' + minutes + ' minutes. Calling Maya back now.'
+    if (minutes === 27) {
+      playClipSynced(CLIP_FILES.techConfirmed, 't-done', 'Nora · Dispatch', 'tech', spoken, () =>
+        setConfirmAudioDone(true),
+      )
+    } else {
+      upsertEntry('t-done', 'Nora · Dispatch', spoken, 'tech', false)
+      setConfirmAudioDone(true)
+    }
     await send({ kind: 'respond', id: boundTicket.id, token: activeOffer.id, accept: true, eta: minutes }).catch(
       () => {},
     )
@@ -241,15 +350,10 @@ export function OnboardingStage({
   function handleTechDigit(digit: string) {
     if (beat === 'tech-offer') {
       if (digit === '1') {
-        stopAudio()
-        setCaptions((prev) => [
-          ...prev,
-          { id: 't-acc', speaker: 'Jordan', text: 'Pressed 1 · Accepted job.' },
-          { id: 't-ask', speaker: 'Nora', text: 'Great. Enter your arrival time in minutes and press pound.' },
-        ])
+        upsertEntry('t-acc', 'Jordan Lee', 'Pressed 1 · Accepted job.', 'tech', false)
         setEtaDigits('')
         setBeat('tech-eta')
-        playClip(CLIP_FILES.askEta)
+        playClipSynced(CLIP_FILES.askEta, 't-ask', 'Nora · Dispatch', 'tech', TEXTS.askEta)
       } else if (digit === '2') {
         void declineTechOffer()
       }
@@ -270,38 +374,30 @@ export function OnboardingStage({
   }
 
   function answerCallback() {
-    stopAudio()
-    setCaptions([
-      {
-        id: 'cb-msg',
-        speaker: 'Nora',
-        text:
-          'Hi Maya, good news. Jordan accepted the job and will arrive at Unit 3B in ' + confirmedEta + ' minutes.',
-      },
-    ])
     setBeat('done')
-    playClip(CLIP_FILES.callback)
+    const callbackText =
+      'Hi Maya, good news. Jordan accepted the job and will arrive at Unit 3B in ' + confirmedEta + ' minutes.'
+    if (confirmedEta === 27) {
+      playClipSynced(CLIP_FILES.callback, 'cb-msg', 'Nora · Callback', 'callback', callbackText)
+    } else {
+      upsertEntry('cb-msg', 'Nora · Callback', callbackText, 'callback', false)
+    }
   }
 
   async function replayOnboarding() {
-    stopAudio()
+    stopPlayback()
     await request('session', 'DELETE').catch(() => {})
     await refreshSession().catch(() => {})
     setDemoTicketId(undefined)
     setTriageShown(false)
-    triagePlayedRef.current = false
+    setTriageAudioDone(false)
+    setConfirmAudioDone(false)
     setEtaDigits('')
     setConfirmedEta(27)
-    setCaptions([
-      {
-        id: 'g1-' + Date.now(),
-        speaker: 'Nora',
-        text: 'Maple Court night line. I’m Nora, an AI assistant. What’s going on?',
-      },
-    ])
+    setEntries([{ id: 'g1-' + Date.now(), speaker: 'Nora', text: TEXTS.greeting, leg: 'inbound' }])
     setBeat('resident-prompt')
     setReplayNotice(true)
-    playClip(CLIP_FILES.greeting)
+    playClipSynced(CLIP_FILES.greeting, 'g1-' + Date.now(), 'Nora', 'inbound', TEXTS.greeting)
   }
 
   const stepIndex =
@@ -311,17 +407,20 @@ export function OnboardingStage({
         ? 2
         : 3
 
-  let instruction = 'Step 1 of 3 — You’re Maya in Unit 3B. Tap below to report the ceiling leak.'
-  if (beat === 'resident-routing') instruction = 'Nora checks P1 electrical danger and rings on-call plumber Jordan.'
-  else if (beat === 'tech-ringing') instruction = 'Step 2 of 3 — Now you’re Technician Jordan. Tap Answer.'
+  let instruction = 'Step 1 of 3 — You’re Maya Lin in Unit 3B. Tap below to speak the leak report.'
+  if (beat === 'resident-routing')
+    instruction = triageShown
+      ? 'Nora delivers the P1 warning and rings on-call plumber Jordan...'
+      : 'Maya is speaking — Nora listens before responding...'
+  else if (beat === 'tech-ringing') instruction = 'Step 2 of 3 — Now you’re Technician Jordan Lee. Tap Answer.'
   else if (beat === 'tech-offer') instruction = 'Step 2 of 3 — Press 1 on the keypad to accept the job.'
-  else if (beat === 'tech-eta') instruction = 'Step 2 of 3 — Dial 2 7 # on the keypad (or tap 27 min).'
-  else if (beat === 'tech-confirmed') instruction = 'Nora is calling Resident Maya back with the confirmed ETA...'
+  else if (beat === 'tech-eta') instruction = 'Step 2 of 3 — Dial 2 7 # on the keypad (or tap Use 27 min ETA).'
+  else if (beat === 'tech-confirmed') instruction = 'Nora is calling Resident Maya back with Jordan’s confirmed ETA...'
   else if (beat === 'callback-ringing') instruction = 'Step 3 of 3 — Nora is calling Maya back. Tap Answer.'
   else if (beat === 'done') instruction = 'Demo complete. Ready for your own live voice or phone test.'
 
   let ownerLabel = 'RESIDENT PHONE · MAYA LIN · UNIT 3B'
-  let subLabel = 'Maple Court Night Line'
+  let subLabel = 'Harborview Lofts Night Line'
   let callState: 'idle' | 'ringing' | 'active' | 'ended' = 'active'
   let orbState: OrbState = 'speaking'
   let orbLabel = 'Nora speaking'
@@ -337,8 +436,8 @@ export function OnboardingStage({
       },
     ]
   } else if (beat === 'resident-routing') {
-    orbState = triageShown ? 'connecting' : 'speaking'
-    orbLabel = triageShown ? 'Calling Jordan' : 'Safety check'
+    orbState = triageShown ? (triageAudioDone ? 'connecting' : 'speaking') : 'listening'
+    orbLabel = triageShown ? (triageAudioDone ? 'Calling Jordan' : 'Safety check') : 'Listening'
     alertCard = triageShown
       ? {
           badge: 'P1 HAZARD',
@@ -346,17 +445,22 @@ export function OnboardingStage({
           subtitle: 'Dispatching on-call plumber now...',
           tone: 'amber',
         }
-      : undefined
+      : {
+          badge: 'INCOMING VOICE',
+          title: 'Maya Lin · Unit 3B',
+          subtitle: 'Analyzing hazard signals and unit...',
+          tone: 'neutral',
+        }
   } else if (beat === 'tech-ringing') {
     ownerLabel = 'TECHNICIAN PHONE · JORDAN LEE'
-    subLabel = 'Incoming job · Nightjar Dispatch'
+    subLabel = 'Nightjar Dispatch'
     callState = 'ringing'
     orbState = 'ringing'
     orbLabel = 'Incoming offer'
     alertCard = {
       badge: 'P1',
-      title: 'Ceiling leak · Unit 3B',
-      subtitle: 'Water near electricity. Tap Answer to hear the brief.',
+      title: 'Ceiling leak · Maya Lin · Unit 3B',
+      subtitle: '214 Pine Street. Tap Answer to hear the brief.',
       tone: 'amber',
     }
   } else if (beat === 'tech-offer' || beat === 'tech-eta') {
@@ -405,7 +509,7 @@ export function OnboardingStage({
     orbState = 'ended'
     orbLabel = 'Complete'
     alertCard = {
-      badge: '27 MIN ETA',
+      badge: confirmedEta + ' MIN ETA',
       title: 'Jordan Lee assigned',
       subtitle: 'Saved to PostgreSQL. Ready for Live Twilio testing.',
       tone: 'emerald',
@@ -414,7 +518,6 @@ export function OnboardingStage({
 
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--canvas)] text-[var(--ink)]">
-      {/* Minimal Floating Header */}
       <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
@@ -470,7 +573,7 @@ export function OnboardingStage({
             <button
               type="button"
               onClick={() => {
-                if (soundOn) stopAudio()
+                if (soundOn) clearTimersAndAudio(true)
                 setSoundOn((s) => !s)
               }}
               aria-label="Toggle demo audio"
@@ -491,7 +594,7 @@ export function OnboardingStage({
             <button
               type="button"
               onClick={() => {
-                stopAudio()
+                stopPlayback()
                 onComplete()
               }}
               className="inline-flex h-8 items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-hover)] sm:h-9 sm:px-3"
@@ -503,11 +606,10 @@ export function OnboardingStage({
         </div>
       </header>
 
-      {/* Distraction-free Single-Screen Stage */}
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-4 px-4 py-6">
+      <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center gap-4 px-4 py-6">
         <p
           role="status"
-          className="m-0 max-w-md rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-4 py-1.5 text-center text-xs font-semibold text-[var(--ink)]"
+          className="m-0 max-w-lg rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-4 py-1.5 text-center text-xs font-semibold text-[var(--ink)]"
         >
           {instruction}
         </p>
@@ -518,62 +620,72 @@ export function OnboardingStage({
           </span>
         )}
 
-        <PhoneDevice
-          wide
-          ownerLabel={ownerLabel}
-          subLabel={subLabel}
-          callState={callState}
-          orbState={orbState}
-          orbLabel={orbLabel}
-          alertCard={alertCard}
-          captions={beat === 'tech-ringing' || beat === 'callback-ringing' ? undefined : captions}
-          quickActions={quickActions}
-          showKeypad={beat === 'tech-offer' || beat === 'tech-eta'}
-          keypadDisplay={beat === 'tech-eta' ? etaDigits : undefined}
-          highlightDigit={beat === 'tech-offer' ? '1' : beat === 'tech-eta' && etaDigits.length > 0 ? '#' : undefined}
-          onDigit={handleTechDigit}
-          onBackspace={beat === 'tech-eta' ? () => setEtaDigits((d) => d.slice(0, -1)) : undefined}
-          soundEnabled={soundOn}
-          onAnswer={
-            beat === 'tech-ringing'
-              ? answerTechOffer
-              : beat === 'callback-ringing'
-                ? answerCallback
-                : undefined
-          }
-          onDecline={beat === 'tech-ringing' ? () => void declineTechOffer() : undefined}
-          footerSlot={
-            beat === 'done' ? (
-              <div className="space-y-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    stopAudio()
-                    onComplete()
-                  }}
-                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
-                >
-                  <span>Continue to Live Twilio Call</span>
-                  <ArrowRight size={15} aria-hidden="true" />
-                </button>
-                <div className="flex items-center justify-between px-1 text-xs">
+        <div className="grid w-full max-w-[744px] grid-cols-1 items-start justify-items-center gap-6 lg:grid-cols-[312px_400px]">
+          <PhoneDevice
+            ownerLabel={ownerLabel}
+            subLabel={subLabel}
+            callState={callState}
+            orbState={orbState}
+            orbLabel={orbLabel}
+            alertCard={alertCard}
+            quickActions={quickActions}
+            showKeypad={beat === 'tech-offer' || beat === 'tech-eta'}
+            keypadDisplay={beat === 'tech-eta' ? etaDigits : undefined}
+            highlightDigit={beat === 'tech-offer' ? '1' : beat === 'tech-eta' && etaDigits.length > 0 ? '#' : undefined}
+            onDigit={handleTechDigit}
+            onBackspace={beat === 'tech-eta' ? () => setEtaDigits((d) => d.slice(0, -1)) : undefined}
+            soundEnabled={soundOn}
+            onAnswer={
+              beat === 'tech-ringing'
+                ? answerTechOffer
+                : beat === 'callback-ringing'
+                  ? answerCallback
+                  : undefined
+            }
+            onDecline={beat === 'tech-ringing' ? () => void declineTechOffer() : undefined}
+            footerSlot={
+              beat === 'done' ? (
+                <div className="space-y-2 pt-1">
                   <button
                     type="button"
-                    disabled={busy}
-                    onClick={() => void replayOnboarding()}
-                    className="inline-flex items-center gap-1 font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                    onClick={() => {
+                      stopPlayback()
+                      onComplete()
+                    }}
+                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
                   >
-                    <RotateCcw size={12} aria-hidden="true" />
-                    <span>Replay demo</span>
+                    <span>Continue to Live Twilio Call</span>
+                    <ArrowRight size={14} aria-hidden="true" />
                   </button>
-                  <Link href="/tickets" className="font-medium text-[var(--ink-muted)] no-underline hover:text-[var(--ink)]">
-                    View dispatch record
-                  </Link>
+                  <div className="flex items-center justify-between px-1 text-[11px]">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void replayOnboarding()}
+                      className="inline-flex items-center gap-1 font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                    >
+                      <RotateCcw size={11} aria-hidden="true" />
+                      <span>Replay demo</span>
+                    </button>
+                    <Link href="/tickets" className="font-medium text-[var(--ink-muted)] no-underline hover:text-[var(--ink)]">
+                      View dispatch record
+                    </Link>
+                  </div>
                 </div>
-              </div>
-            ) : undefined
-          }
-        />
+              ) : undefined
+            }
+          />
+
+          <LiveTranscriptPanel
+            entries={entries}
+            active={beat !== 'done'}
+            statusText={beat === 'done' ? 'Demo complete' : isRinging ? 'Ringing' : 'Guided demo'}
+            callerName="Maya Lin"
+            unit="3B"
+            severity={triageShown ? 'P1' : undefined}
+            eta={stepIndex === 3 ? confirmedEta + ' min' : undefined}
+          />
+        </div>
       </main>
     </div>
   )

@@ -22,7 +22,7 @@ export function TicketsView() {
     <div className="mx-auto flex max-w-4xl flex-col gap-5">
       <div>
         <p className="eyebrow m-0 text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-          MAPLE COURT / PRIVATE SESSION
+          HARBORVIEW LOFTS / PRIVATE SESSION
         </p>
         <h1 className="m-0 mt-1 text-2xl font-bold tracking-tight text-[var(--ink)]">Ticket log</h1>
         <p className="m-0 mt-1 text-sm text-[var(--ink-muted)]">

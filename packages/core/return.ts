@@ -59,7 +59,7 @@ export async function routeCall(inbound: Inbound, c: Call): Promise<string> {
         ' Hang up to leave this with the manager.'
       : ''
     return show(
-      "I'm Nora, the Maple Court AI demo assistant. Morning brief. " +
+      "I'm Nora, the Harborview Lofts AI demo assistant. Morning brief. " +
         brief.summary +
         ' ' +
         brief.lines.slice(0, 3).join(' ') +
