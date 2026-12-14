@@ -350,6 +350,30 @@ function Controls({ t, send, busy }: { t: Ticket; send: Send; busy: boolean }) {
   )
 }
 
+function TranscriptRows({ lines }: { lines: Chat[] }) {
+  return (
+    <>
+      {lines.map((l) => (
+        <div
+          className="line grid grid-cols-1 gap-1 border-b border-[var(--border)] pb-2.5 last:border-b-0 last:pb-0 sm:grid-cols-[72px_132px_minmax(0,1fr)] sm:gap-3"
+          key={l.name + ':' + l.time + ':' + l.text}
+        >
+          <time className="num text-xs text-[var(--ink-faint)]">{clock(l.time)}</time>
+          <b
+            className={
+              'text-xs font-semibold ' +
+              (l.name.startsWith('Nora') ? 'text-[var(--accent)]' : 'text-[var(--ink)]')
+            }
+          >
+            {l.name}
+          </b>
+          <p className="m-0 text-sm leading-relaxed text-[var(--ink)]">{l.text}</p>
+        </div>
+      ))}
+    </>
+  )
+}
+
 function LiveIntakeView({ data }: { data: Snapshot }) {
   const state = data.intake!
   const call = data.calls.findLast((c) => c.leg === 'inbound' && !c.ended)
@@ -363,6 +387,9 @@ function LiveIntakeView({ data }: { data: Snapshot }) {
           : state.phase === 'confirm'
             ? 'Check the address'
             : 'Taking a report'
+  const liveLines: Chat[] = state.transcript?.length
+    ? state.transcript.map((l) => ({ name: l.speaker, text: l.text, time: l.at }))
+    : [{ name: 'Nora', text: state.reply, time: call?.started ?? Date.now() }]
 
   return (
     <div className="space-y-5">
@@ -434,6 +461,18 @@ function LiveIntakeView({ data }: { data: Snapshot }) {
               {state.language === 'es' ? 'Spanish' : 'English'}
             </p>
           </section>
+        </div>
+      </section>
+
+      <section className="panel rounded-lg border border-[var(--border)] bg-[var(--surface)] p-5">
+        <div className="mb-3 flex items-center justify-between border-b border-[var(--border)] pb-2.5">
+          <h2 className="m-0 text-sm font-semibold text-[var(--ink)]">Call transcript</h2>
+          <small className="text-xs text-[var(--ink-muted)]">
+            {call?.provider === 'desk' ? 'Phone menu' : 'Live'}
+          </small>
+        </div>
+        <div className="transcript max-h-72 space-y-2.5 overflow-y-auto">
+          <TranscriptRows lines={liveLines} />
         </div>
       </section>
     </div>
@@ -624,21 +663,48 @@ function SwitchboardInner({ session }: { session: NonNullable<ReturnType<typeof 
   const t = ticket ?? sample.ticket
   const events = ticket ? data.events.filter((e) => e.ticket === ticket.id) : sample.events
   const previous = events.findLast((e) => ['arrival.missed', 'offer.withdrawn', 'cancelled'].includes(e.kind))
-  const chat = ticket
-    ? [
-        ...(chats[t.id] ?? []),
-        ...events
-          .filter((e) => e.kind === 'callback.delivered' && e.source === 'simulated')
-          .map((e) => {
-            const historical = !!previous && e.id < previous.id
-            return {
-              name: historical ? 'Previous callback · Outdated' : 'Nora · Callback',
-              text: e.text,
-              time: e.at,
-              historical,
-            }
-          }),
+  const voiceChat: Chat[] = events.flatMap((e): Chat[] => {
+    if (e.kind === 'transcript.line') {
+      const detail = e.detail as { speaker?: string; at?: number } | undefined
+      return [
+        {
+          name: detail?.speaker || 'Nora',
+          text: e.text,
+          time: typeof detail?.at === 'number' ? detail.at : e.at,
+          historical: !!previous && e.id < previous.id,
+        },
       ]
+    }
+    if (e.kind === 'callback.delivered' && (e.source === 'simulated' || e.source === 'twilio')) {
+      const historical = !!previous && e.id < previous.id
+      return [
+        {
+          name: historical ? 'Previous callback · Outdated' : 'Nora · Callback',
+          text: e.text,
+          time: e.at,
+          historical,
+        },
+      ]
+    }
+    return []
+  })
+  const chat = ticket
+    ? chats[t.id]
+      ? [
+          ...chats[t.id]!,
+          ...events
+            .filter((e) => e.kind === 'callback.delivered' && (e.source === 'simulated' || e.source === 'twilio'))
+            .map((e) => {
+              const historical = !!previous && e.id < previous.id
+              return {
+                name: historical ? 'Previous callback · Outdated' : 'Nora · Callback',
+                text: e.text,
+                time: e.at,
+                historical,
+              }
+            }),
+        ]
+      : voiceChat
     : script(t, name, events)
 
   const playback = usePlayback(t, events, chat, sound && !onCall && !data.intake, replayNonce)
@@ -674,9 +740,11 @@ function SwitchboardInner({ session }: { session: NonNullable<ReturnType<typeof 
   const shownLines =
     expandTranscript && !playback.playing
       ? lines
-      : playback.playing || !preview || t.triage.severity === 'P0'
-        ? latestLines.slice(-2)
-        : lines.slice(0, 3)
+      : !preview && !changed && t.channel === 'voice'
+        ? latestLines.slice(-8)
+        : playback.playing || !preview || t.triage.severity === 'P0'
+          ? latestLines.slice(-2)
+          : lines.slice(0, 3)
 
   const timelineRows = timeline(t, events).filter((l) => l.at <= playback.at)
   const currentOffer = active(t)
@@ -916,11 +984,7 @@ function SwitchboardInner({ session }: { session: NonNullable<ReturnType<typeof 
           <section className="panel rounded-lg border border-[var(--border)] bg-[var(--surface)] p-5">
             <div className="mb-3 flex items-center justify-between border-b border-[var(--border)] pb-2.5">
               <h2 className="m-0 text-sm font-semibold text-[var(--ink)]">
-                {t.channel === 'voice'
-                  ? 'Call summary'
-                  : chat.length
-                    ? 'Call transcript'
-                    : 'Resident update'}
+                {chat.length ? 'Call transcript' : t.channel === 'voice' ? 'Call summary' : 'Resident update'}
               </h2>
               <small className="text-xs text-[var(--ink-muted)]">
                 {t.channel === 'voice' ? 'Twilio' : preview ? 'Simulated' : 'Sandbox'}
@@ -935,30 +999,14 @@ function SwitchboardInner({ session }: { session: NonNullable<ReturnType<typeof 
                   {updateNotice}
                 </p>
               )}
-              {shownLines.map((l) => (
-                <div
-                  className="line grid grid-cols-1 gap-1 border-b border-[var(--border)] pb-2.5 last:border-b-0 last:pb-0 sm:grid-cols-[72px_132px_minmax(0,1fr)] sm:gap-3"
-                  key={l.name + l.time + l.text}
-                >
-                  <time className="num text-xs text-[var(--ink-faint)]">{clock(l.time)}</time>
-                  <b
-                    className={
-                      'text-xs font-semibold ' +
-                      (l.name.startsWith('Nora') ? 'text-[var(--accent)]' : 'text-[var(--ink)]')
-                    }
-                  >
-                    {l.name}
-                  </b>
-                  <p className="m-0 text-sm leading-relaxed text-[var(--ink)]">{l.text}</p>
-                </div>
-              ))}
+              <TranscriptRows lines={shownLines} />
               {!lines.length && !changed && (
                 <p className="m-0 text-sm text-[var(--ink-muted)]">
                   {t.channel === 'voice' ? 'No recording. Selected script shown below. ' : ''}
                   {t.triage.sayVerbatim[t.language]}
                 </p>
               )}
-              {!playback.playing && (lines.length > 3 || lines.length > latestLines.length) && (
+              {!playback.playing && (lines.length > shownLines.length || lines.length > latestLines.length) && (
                 <button
                   type="button"
                   onClick={() => setExpandTranscript(!expandTranscript)}

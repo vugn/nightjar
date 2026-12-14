@@ -1,7 +1,7 @@
 import { type Dispatcher, updateText } from './dispatch.ts'
 import { callbacks, digest, type Form } from './security.ts'
 import { uid, type CallLeg, type CallRecord, type CallRole, type Store } from '../db/interface.ts'
-import { initial, turn, toReport, type Access, type Intake, type Patch } from './intake.ts'
+import { greeting, initial, turn, toReport, type Access, type Intake, type Patch, type TranscriptLine } from './intake.ts'
 import type { Env } from './env.ts'
 import { limits, triage } from '../triage/index.ts'
 import { Conflict } from '../dispatch/state.ts'
@@ -11,6 +11,21 @@ export const roles = ['report', 'resident', 'technician', 'manager'] as const
 export type Role = CallRole
 export type Call = CallRecord
 export const doneStatuses = ['completed', 'busy', 'no-answer', 'canceled', 'failed']
+
+export function appendTranscriptLine(
+  lines: TranscriptLine[] | undefined,
+  speaker: string,
+  text: string,
+  at: number,
+): TranscriptLine[] {
+  const clean = text.trim()
+  const base = lines ? [...lines] : []
+  if (!clean) return base
+  const prev = base.at(-1)
+  if (prev && prev.speaker === speaker && prev.text === clean) return base
+  base.push({ speaker, text: clean, at })
+  return base
+}
 
 export class Calls {
   env: Env
@@ -66,7 +81,7 @@ export class Calls {
         provider: 'pending',
         started: s.clock(),
         status: 'in-progress',
-        data: initial(),
+        data: { ...initial(), transcript: [{ speaker: 'Nora', text: greeting.en, at: s.clock() }] },
       })
       const peer = /^\+[1-9]\d{7,14}$/.test(from) ? digest(e.TWILIO_AUTH_TOKEN, 'peer:' + from) : null
       await s.insertCallerRole(sid, peer, role)
@@ -121,7 +136,9 @@ export class Calls {
       const previous = await this.read(sid)
       // A delegated utterance cannot give permission to dial anyone. Only signed keypad callbacks can advance here.
       if (['done', 'consent', 'tech'].includes(previous.phase)) return previous
-      let next = turn(previous, phrase.slice(0, 1000), await this.access(call), patch)
+      const now = this.store.clock()
+      const spoken = phrase.slice(0, 1000)
+      let next = turn(previous, spoken, await this.access(call), patch)
       if (next.turns > 22 && next.phase !== 'done')
         next = {
           ...next,
@@ -130,36 +147,58 @@ export class Calls {
               ? 'Use el teclado para terminar su aviso.'
               : 'Please use the keypad to finish your report.',
         }
-      return this.record(call, next)
+      const seeded = previous.transcript?.length
+        ? previous.transcript
+        : [{ speaker: 'Nora', text: previous.reply, at: call.started }]
+      const transcript = appendTranscriptLine(seeded, 'Resident', spoken, now)
+      return this.record(call, { ...next, transcript }, !['consent', 'tech'].includes(next.phase))
     })
   }
 
-  async record(call: Call, state: Intake) {
+  async record(call: Call, state: Intake, appendReply = true) {
     const s = this.store
     return s.write(async () => {
       await s.lockScope(call.scope)
       const existing = await this.get(call.sid)
       if (!existing || existing.ended) throw new Conflict('Call ended.')
       if (existing.ticket) return this.read(call.sid)
+      let next = { ...state }
       let ticket: string | null = null
-      if (state.phase === 'done') {
-        const t = await this.desk.report(call.scope, toReport(state, call.sid))
+      let created: Awaited<ReturnType<Dispatcher['report']>> | undefined
+      if (next.phase === 'done') {
+        const t = await this.desk.report(call.scope, toReport(next, call.sid))
+        created = t
         ticket = t.id
         if (t.triage.severity !== 'P0') {
           const suffix =
-            state.language === 'es' ? ' Su referencia es ' + t.ref + '.' : ' Your reference is ' + t.ref + '.'
+            next.language === 'es' ? ' Su referencia es ' + t.ref + '.' : ' Your reference is ' + t.ref + '.'
           if (t.reports > 1)
-            state.reply =
-              (state.language === 'es' ? 'Ya existe un aviso. ' : 'Report linked. ') +
+            next.reply =
+              (next.language === 'es' ? 'Ya existe un aviso. ' : 'Report linked. ') +
               updateText(t, s.clock())
-          state.reply += suffix
+          next.reply += suffix
         }
-        if (state.blocked)
-          await s.log(call.scope, t, 'guard.blocked', 'Access or policy override request blocked.', 'policy')
-        await s.log(call.scope, t, 'voice.intake', 'Voice intake via ' + existing.provider + '.', 'twilio')
       }
-      await s.updateCallDataAndTicket(call.sid, state, ticket)
-      return state
+      const base =
+        next.transcript ?? [{ speaker: 'Nora', text: greeting[next.language], at: existing.started }]
+      const transcript = appendReply
+        ? appendTranscriptLine(base, 'Nora', next.reply, s.clock())
+        : [...base]
+      next = { ...next, transcript }
+      if (created) {
+        for (const line of transcript) {
+          await s.log(call.scope, created, 'transcript.line', line.text, 'twilio', {
+            speaker: line.speaker,
+            at: line.at,
+            leg: 'inbound',
+          })
+        }
+        if (next.blocked)
+          await s.log(call.scope, created, 'guard.blocked', 'Access or policy override request blocked.', 'policy')
+        await s.log(call.scope, created, 'voice.intake', 'Voice intake via ' + existing.provider + '.', 'twilio')
+      }
+      await s.updateCallDataAndTicket(call.sid, next, ticket)
+      return next
     })
   }
 
@@ -172,16 +211,20 @@ export class Calls {
       if (state.phase !== 'done' && state.turns && (await this.store.scope(c.scope))) {
         const decision = triage(state.facts, limits.followUps)
         if (state.confirmed && state.unit && decision.severity !== 'P0') {
-          await this.record(c, {
-            ...state,
-            phase: 'done',
-            misses: limits.followUps,
-            consent: false,
-            tech: false,
-            review: true,
-          })
+          await this.record(
+            c,
+            {
+              ...state,
+              phase: 'done',
+              misses: limits.followUps,
+              consent: false,
+              tech: false,
+              review: true,
+            },
+            false,
+          )
         } else if (decision.severity === 'P0') {
-          await this.record(c, { ...state, phase: 'done', consent: false, tech: false })
+          await this.record(c, { ...state, phase: 'done', consent: false, tech: false }, false)
         } else {
           // No guessed unit and no unconsented contact. Keep the partial intake for manual review.
           await this.store.updateCallDataAndTicket(sid, { ...state, review: true }, c.ticket)

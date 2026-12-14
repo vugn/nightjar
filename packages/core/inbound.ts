@@ -1,7 +1,7 @@
 import twilio from 'twilio'
 import type { RawData, WebSocket } from 'ws'
 import { uid } from '../db/interface.ts'
-import type { Calls, Call } from './calls.ts'
+import { appendTranscriptLine, type Calls, type Call } from './calls.ts'
 import { answer, extract, greeting, type Intake } from './intake.ts'
 import { limits, triage } from '../triage/index.ts'
 import { classify, liveChannel } from './models.ts'
@@ -317,8 +317,15 @@ export class Inbound {
     if (offerSpanish) gather.say({ language: 'es-US' }, switchLanguage)
     if (script) gather.say(options, script)
     gather.say(options, prompt)
+    const initialIvr =
+      page === 'issue' &&
+      retry === 0 &&
+      state.turns === 0 &&
+      state.transcript?.length === 1 &&
+      state.transcript[0]?.text === greeting.en
     await this.calls.record(c, {
       ...state,
+      ...(initialIvr ? { transcript: [] } : {}),
       phase: page === 'unit' ? 'confirm' : state.phase,
       reply: [offerSpanish && switchLanguage, script, prompt].filter(Boolean).join(' '),
     })
@@ -335,9 +342,12 @@ export class Inbound {
     if ((page === 'consent' || page === 'tech') && (state.phase !== page || !state.confirmed))
       return goodbye()
     const d = form.Digits ?? ''
+    const now = this.calls.store.clock()
+    const note = (en: string, es: string) =>
+      appendTranscriptLine(state.transcript, 'Resident', state.language === 'es' ? es : en, now)
     const repeat = () => this.menu(c, page, retry + 1)
     const save = async (next: Intake, nextPage: string) => {
-      await this.calls.record(c, next)
+      await this.calls.record(c, next, false)
       return this.menu(c, nextPage)
     }
     const complete = async (next: Intake) => {
@@ -346,7 +356,11 @@ export class Inbound {
     }
     const access = await this.calls.access(c)
     if (page === 'issue') {
-      if (d === '8' && state.language === 'en') return save({ ...state, language: 'es' }, 'issue')
+      if (d === '8' && state.language === 'en')
+        return save(
+          { ...state, language: 'es', transcript: note('Switched to Spanish (pressed 8).', 'Seleccionó español (marcó 8).') },
+          'issue',
+        )
       const options: Record<string, Facts> = {
         '1': { category: 'water', water_active: true },
         '2': { category: 'gas_smell' },
@@ -356,14 +370,24 @@ export class Inbound {
         '6': { category: 'appliance', water_active: false },
         '9': { immediate_danger: true },
       }
+      const labels: Record<string, [string, string]> = {
+        '1': ['Reported an active leak (pressed 1).', 'Reportó una fuga de agua (marcó 1).'],
+        '2': ['Reported a gas odor (pressed 2).', 'Reportó olor a gas (marcó 2).'],
+        '3': ['Reported smoke or fire (pressed 3).', 'Reportó humo o fuego (marcó 3).'],
+        '4': ['Reported a carbon monoxide alarm (pressed 4).', 'Reportó alarma de monóxido de carbono (marcó 4).'],
+        '5': ['Reported sparks or burning smell (pressed 5).', 'Reportó chispas u olor a quemado (marcó 5).'],
+        '6': ['Reported an appliance issue (pressed 6).', 'Reportó un problema de electrodoméstico (marcó 6).'],
+        '9': ['Reported immediate danger (pressed 9).', 'Reportó peligro inmediato (marcó 9).'],
+      }
       const facts = options[d]
       if (!facts) return repeat()
       const t = triage(facts)
-      const next = {
+      const next: Intake = {
         ...state,
         facts,
         turns: state.turns + 1,
         reply: t.sayVerbatim[state.language],
+        transcript: note(...labels[d]!),
       }
       if (t.severity === 'P0') return complete({ ...next, consent: false, tech: false })
       return save(
@@ -387,8 +411,16 @@ export class Inbound {
         '4': 'appliance',
         '5': 'unknown',
       }
+      const sourceLabels: Record<string, [string, string]> = {
+        '1': ['Source: ceiling (pressed 1).', 'Origen: techo (marcó 1).'],
+        '2': ['Source: pipe (pressed 2).', 'Origen: tubería (marcó 2).'],
+        '3': ['Source: fixture (pressed 3).', 'Origen: grifo o sanitario (marcó 3).'],
+        '4': ['Source: appliance (pressed 4).', 'Origen: electrodoméstico (marcó 4).'],
+        '5': ['Source unknown (pressed 5).', 'Origen desconocido (marcó 5).'],
+      }
       if (!sources[d]) return repeat()
       state.facts.water_source = sources[d]
+      state.transcript = note(...sourceLabels[d]!)
       return save(state, d === '1' ? 'unit' : 'spread')
     }
     if (!['1', '2'].includes(d)) {
@@ -406,14 +438,26 @@ export class Inbound {
     }
     if (page === 'electric') {
       state.facts.water_near_electrical = d === '1'
+      state.transcript = note(
+        d === '1' ? 'Yes, near electrical (pressed 1).' : 'No, not near electrical (pressed 2).',
+        d === '1' ? 'Sí, cerca de electricidad (marcó 1).' : 'No, lejos de electricidad (marcó 2).',
+      )
       return save(state, d === '1' ? 'unit' : 'source')
     }
     if (page === 'spread') {
       state.facts.water_spreading = d === '1'
+      state.transcript = note(
+        d === '1' ? 'Yes, water is spreading (pressed 1).' : 'No, not spreading (pressed 2).',
+        d === '1' ? 'Sí, el agua se extiende (marcó 1).' : 'No, no se extiende (marcó 2).',
+      )
       return save(state, d === '1' ? 'unit' : 'shared')
     }
     if (page === 'shared') {
       state.facts.affects_other_units = d === '1'
+      state.transcript = note(
+        d === '1' ? 'Yes, affects other units (pressed 1).' : 'No, single unit (pressed 2).',
+        d === '1' ? 'Sí, afecta a otras unidades (marcó 1).' : 'No, solo un apartamento (marcó 2).',
+      )
       if (state.facts.water_source === 'unknown' && d === '2') {
         state.misses = limits.followUps
         state.review = true
@@ -423,14 +467,24 @@ export class Inbound {
     if (page === 'unit') {
       if (d !== '1') return goodbye(safeExit[state.language], state.language)
       state.confirmed = true
+      state.transcript = note('Confirmed unit 3B (pressed 1).', 'Confirmó el apartamento 3B (marcó 1).')
       state.reply = logged[state.language]
       if (!triage(state.facts, state.misses).dispatchNow) return complete(state)
       if (access.callback) return save({ ...state, phase: 'consent' }, 'consent')
     } else if (page === 'consent') {
       state.consent = d === '1' && access.callback
+      state.transcript = note(
+        d === '1' ? 'Agreed to AI callback updates (pressed 1).' : 'Declined callback updates (pressed 2).',
+        d === '1' ? 'Aceptó llamadas de actualización (marcó 1).' : 'Rechazó llamadas de actualización (marcó 2).',
+      )
       if (access.technician && !access.autoTech) return save({ ...state, phase: 'tech' }, 'tech')
-    } else if (page === 'tech') state.tech = d === '1' && access.technician
-    else return goodbye(safeExit[state.language], state.language)
+    } else if (page === 'tech') {
+      state.tech = d === '1' && access.technician
+      state.transcript = note(
+        d === '1' ? 'Agreed to take the technician call (pressed 1).' : 'Declined the technician role (pressed 2).',
+        d === '1' ? 'Aceptó recibir la llamada de técnico (marcó 1).' : 'Rechazó la llamada de técnico (marcó 2).',
+      )
+    } else return goodbye(safeExit[state.language], state.language)
     if (access.autoTech && access.technician) state.tech = true
     return complete({ ...state, reply: logged[state.language] })
   }

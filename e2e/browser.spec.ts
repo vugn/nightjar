@@ -282,6 +282,9 @@ test('browser resident → Agent Connect → private offer → confirmed ETA →
       })
     report('Water is dripping through the ceiling by an outlet in 3B.', 'first')
     await expect(page.locator('h1')).toHaveText('Check the address')
+    await expect(page.locator('.transcript')).toContainText(
+      'Water is dripping through the ceiling by an outlet in 3B.',
+    )
     await expect(page.locator('.offer')).toContainText('42 Elm Street')
     report('Yes', 'second')
     await closed
@@ -331,6 +334,9 @@ test('browser resident → Agent Connect → private offer → confirmed ETA →
       }
     }
     const tech = await answer(1)
+    await expect(page.locator('.transcript')).toContainText(
+      'Water is dripping through the ceiling by an outlet in 3B.',
+    )
     expect(tech.body).toContain('3B')
     await press('Keypad')
     expect(await tech.enter('decision', '1')).toContain('How many minutes')
@@ -342,6 +348,8 @@ test('browser resident → Agent Connect → private offer → confirmed ETA →
     expect(resident.body).toContain('27 minutes')
     await resident.hangup()
     await expect(page.locator('.timeline')).toContainText('Resident callback completed')
+    await expect(page.locator('.transcript')).toContainText('27 minutes')
+    await expect(page.locator('.transcript')).toContainText('Jordan accepted')
     await expect(page.locator('.staff.accepted')).toContainText('27 min')
     await press('Disconnect')
     await expect(page.locator('.phonebar')).toHaveCount(0)

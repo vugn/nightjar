@@ -205,6 +205,8 @@ export class Outbound {
     const spanish = t.language === 'es' && c.leg !== 'tech'
     const lang = spanish ? 'es' : 'en'
     const say = (en: string, es: string) => (spanish ? es : en)
+    const logTurn = (speaker: string, text: string) =>
+      s.log(c.scope, t, 'transcript.line', text, 'twilio', { speaker, at: s.clock(), leg: c.leg })
     const announce = say(
       "Hi, I'm Nora, the Maple Court AI demo assistant. ",
       'Hola, soy Nora, la asistente de IA de Maple Court. ',
@@ -250,41 +252,54 @@ export class Outbound {
     }
     if (c.leg === 'arrival') {
       if (!t.consent || t.state !== 'ARRIVAL_CHECK' || c.token !== String(t.round)) return goodbye()
-      if (first)
-        return ask(
-          'arrived',
-          intro +
-            say(
-              'Has the technician arrived? Press 1 for yes, 2 for no.',
-              '¿Ya llegó el técnico? Pulse 1 para sí o 2 para no.',
-            ),
+      if (first) {
+        const prompt = say(
+          'Has the technician arrived? Press 1 for yes, 2 for no.',
+          '¿Ya llegó el técnico? Pulse 1 para sí o 2 para no.',
         )
-      if (page === 'arrived' && answer(user) != null)
+        await logTurn('Nora · Arrival check', prompt)
+        return ask('arrived', intro + prompt)
+      }
+      if (page === 'arrived' && answer(user) != null) {
+        await logTurn(
+          'Resident',
+          answer(user)
+            ? say('Yes, the technician arrived.', 'Sí, ya llegó el técnico.')
+            : say('No, the technician has not arrived.', 'No, el técnico no ha llegado.'),
+        )
         await desk.action(c.scope, t.id, answer(user) ? 'arrived' : 'late')
+      }
       return goodbye(say('Thank you.', 'Gracias.'), lang)
     }
     const a = active(t)
     if (a?.id !== c.token) return goodbye('This offer has closed.')
+    const techName = a.staff.name.split(' ')[0] ?? 'Technician'
     if (first) {
       a.status = 'OFFERED'
       await s.save(c.scope, t)
       await s.schedule(c.scope, t, 'timeout', a.id + ':offer', limits.decisionSeconds * 1000)
+      await logTurn('Nora · Dispatch', brief(t))
       return ask(
         'decision',
         intro + brief(t) + ' Say yes or press one to accept. Press two to decline, nine to opt out.',
       )
     }
     if (/^(9|stop|do not call|don.t call)/i.test(user)) {
+      await logTurn(techName, 'Opted out of calls (pressed 9).')
       await this.calls.mute(c.scope)
       await this.response(c, t, 'OPT_OUT')
       return goodbye('Calls are off for this session.')
     }
     if (page === 'decision') {
       if (answer(user) !== true) {
+        await logTurn(techName, user ? (user === '2' ? 'Declined job (pressed 2).' : user) : 'No response.')
+        await logTurn('Nora · Dispatch', 'Thanks. I’ll move on to the next person.')
         await this.response(c, t, user ? 'DECLINED' : 'TIMEOUT')
         return goodbye('Thanks. I’ll move on to the next person.')
       }
       await s.updateCallDataAndTicket(c.sid, 'accepted', c.ticket)
+      await logTurn(techName, user === '1' ? 'Accepted job (pressed 1).' : user)
+      await logTurn('Nora · Dispatch', 'How many minutes until you arrive?')
       return ask(
         'eta',
         'How many minutes until you arrive? Say a number or enter minutes followed by pound.',
@@ -296,6 +311,8 @@ export class Outbound {
       const eta = minutes(user)
       if (eta && eta <= limits.maxEtaMinutes) {
         await s.updateCallDataAndTicket(c.sid, 'accepted:' + eta, c.ticket)
+        await logTurn(techName, eta + ' minutes.')
+        await logTurn('Nora · Dispatch', eta + ' minutes to ' + t.unit + '. Press one to confirm or two to correct.')
         return ask(
           page === 'eta' ? 'confirm' : 'confirm2',
           eta + ' minutes to ' + t.unit + '. Press one to confirm or two to correct.',
@@ -304,8 +321,12 @@ export class Outbound {
       if (page === 'eta') return ask('retry', 'Enter minutes from 1 to 240, followed by pound.', true)
     }
     const eta = page.startsWith('confirm') && user === '1' ? Number(String(c.data).split(':')[1]) : undefined
-    if (page === 'confirm' && user === '2')
+    if (page === 'confirm' && user === '2') {
+      await logTurn(techName, 'Requested to correct ETA (pressed 2).')
       return ask('retry', 'Enter minutes from 1 to 240, followed by pound.', true)
+    }
+    await logTurn(techName, eta ? 'Confirmed ' + eta + ' minutes ETA.' : 'Accepted job.')
+    await logTurn('Nora · Dispatch', eta ? 'Thank you. Your arrival time is confirmed.' : 'Thank you.')
     await this.response(c, t, 'ACCEPTED', eta)
     return goodbye(eta ? 'Thank you. Your arrival time is confirmed.' : 'Thank you.')
   }

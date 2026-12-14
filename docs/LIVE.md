@@ -22,7 +22,7 @@ Copy `.env.example` to `.env` if absent. Set permissions with `chmod 600 .env`. 
 | relay | OPENAI_API_KEY | ConversationRelay with multilingual transcription, ElevenLabs v4 and optional text extraction |
 | gpt-live | OPENAI_API_KEY, TWILIO_API_KEY, TWILIO_API_SECRET | Agent Connect with GPT-Live, then Relay and keypad on failure |
 
-For the first call keep `DEMO_CALLBACKS_ENABLED=false`. Leave optional browser and PSTN settings empty until ready. The default models are `gpt-live-1.1` and `gpt-6-luna`. Verify your Twilio plan supports Media Streams, Agent Connect, and [ConversationRelay](https://www.twilio.com/docs/voice/conversationrelay). Trial restrictions can prevent live testing.
+For the first call keep `DEMO_CALLBACKS_ENABLED=false`. Leave optional browser and PSTN settings empty until ready. The default models are `gpt-live-1.1` and `gpt-5.4-nano`. Verify your Twilio plan supports Media Streams, Agent Connect, and [ConversationRelay](https://www.twilio.com/docs/voice/conversationrelay). Trial restrictions can prevent live testing.
 
 ## 3. Wire Twilio
 

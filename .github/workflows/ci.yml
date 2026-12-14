@@ -1,5 +1,8 @@
 name: Nightjar
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
 permissions:
   contents: read
 jobs:
@@ -36,6 +39,10 @@ jobs:
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run e2e
       - run: docker compose up --build -d --wait
+        env:
+          PG_LOCAL_PORT: "55432"
       - run: curl --fail http://127.0.0.1:3000/health && curl --fail http://127.0.0.1:4187/health && curl --fail http://127.0.0.1:4188/health
       - if: always()
         run: docker compose down -v
+        env:
+          PG_LOCAL_PORT: "55432"

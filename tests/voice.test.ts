@@ -249,7 +249,16 @@ it('receives real signed TwiML requests and completes all three legs against the
   await send(opts2.statusCallback!, { CallSid: update, CallStatus: 'completed', CallDuration: '12' })
   expect((await ticket()).callback).toBe('delivered')
   const c = (await calls.get(inbound))!
-  expect((await s.events(c.scope)).filter((x) => x.kind === 'offer.accepted')).toHaveLength(1)
+  const allEvents = await s.events(c.scope)
+  expect(allEvents.filter((x) => x.kind === 'offer.accepted')).toHaveLength(1)
+  expect(allEvents.some((x) => x.kind === 'callback.delivered' && x.source === 'twilio')).toBe(true)
+  expect(
+    allEvents.some((x) => x.kind === 'transcript.line' && (x.detail as { leg?: string } | undefined)?.leg === 'inbound'),
+  ).toBe(true)
+  expect(
+    allEvents.some((x) => x.kind === 'transcript.line' && (x.detail as { leg?: string } | undefined)?.leg === 'tech'),
+  ).toBe(true)
+  expect(JSON.stringify(await snapshot(s, c.scope))).not.toMatch(/12025550123|CAaaaa|CAbbbb|CAcccc/)
 })
 
 it.each(['machine_start', 'machine_end_beep', 'fax'])(
@@ -447,7 +456,22 @@ it.each(['error', 'tool', 'transcript', 'transcript followed by error', 'repeat'
       }),
     )
     await vi.waitFor(() =>
-      expect(frames[0]).toMatchObject({ type: 'session.start', session: { model: env.LIVE_MODEL } }),
+      expect(frames[0]).toMatchObject({
+        type: 'session.start',
+        session: {
+          model: env.LIVE_MODEL,
+          speech_eagerness: 'high',
+          delegation: {
+            type: 'responses',
+            responses: {
+              model: env.TEXT_MODEL,
+              reasoning: { effort: 'none' },
+              max_output_tokens: 180,
+              parallel_tool_calls: false,
+            },
+          },
+        },
+      }),
     )
     inject({ type: 'session.started' })
     expect(frames[1]?.type).toBe('session.commentary.append')

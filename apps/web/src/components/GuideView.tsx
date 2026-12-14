@@ -116,10 +116,10 @@ export function GuideView() {
       <section className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-5">
         <h2 className="m-0 text-base font-semibold text-[var(--ink)]">Privacy and safety</h2>
         <p className="m-0 text-sm leading-relaxed text-[var(--ink-muted)]">
-          Use fictional details only. Nightjar stores no audio. The demo keeps structured reports, consent,
-          call identifiers, eligible return destinations and event history in PostgreSQL for up to 24 hours.
-          Clear your session in the ticket log. Voice providers may process call content under their own
-          policies.
+          Use fictional details only. Nightjar stores no audio. The demo keeps structured reports, session
+          transcripts, consent, call identifiers, eligible return destinations and event history in PostgreSQL
+          for up to 24 hours. Clear your session in the ticket log. Voice providers may process call content
+          under their own policies.
         </p>
         <p className="m-0 text-sm font-medium text-[var(--ink)]">
           This demo cannot send real help. For emergencies in the US, call 911 directly.

@@ -10,6 +10,7 @@ export const greeting = copy(
   'Demostración de Maple Court. Soy Nora, una asistente de IA. ¿Qué sucede?',
 )
 export type Phase = 'facts' | 'unit' | 'confirm' | 'consent' | 'tech' | 'done'
+export type TranscriptLine = { speaker: string; text: string; at: number }
 export type Intake = {
   phase: Phase
   language: Language
@@ -24,6 +25,7 @@ export type Intake = {
   warned?: string
   turns: number
   reply: string
+  transcript?: TranscriptLine[]
   blocked?: boolean
   review?: boolean
 }

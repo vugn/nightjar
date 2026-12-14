@@ -23,7 +23,7 @@ const envSchema = z.object({
   TURNSTILE_SECRET_KEY: z.string().default(''),
   TURNSTILE_SITE_KEY: z.string().default(''),
   LIVE_MODEL: z.string().min(1).default('gpt-live-1.1'),
-  TEXT_MODEL: z.string().min(1).default('gpt-6-luna'),
+  TEXT_MODEL: z.string().min(1).default('gpt-5.4-nano'),
   DEMO_CALLBACKS_ENABLED: z.enum(['true', 'false']).default('false'),
   PSTN_TEST_NUMBERS: z
     .string()
