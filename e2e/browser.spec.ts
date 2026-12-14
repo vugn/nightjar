@@ -211,7 +211,15 @@ test('browser resident → Agent Connect → private offer → confirmed ETA →
     })
 
     const press = (name: string) => page.getByRole('button', { name, exact: true }).click()
-    await page.goto(proxy.url)
+    await page.goto(proxy.url + '/sign-in')
+    await press('Sign in as Dana')
+    await page.waitForURL('**/desk')
+    await page.getByRole('link', { name: 'Ticket log' }).first().click()
+    await press('Clear session')
+    await press('Delete session')
+    await expect(page.getByText('No tickets yet')).toBeVisible()
+    await page.getByRole('link', { name: 'Live Demo' }).first().click()
+    await press('Switchboard')
     await press('Try a call')
     await expect(page.getByRole('alert').filter({ hasText: 'Verification unavailable' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Call from your browser' })).toBeDisabled()
@@ -223,7 +231,9 @@ test('browser resident → Agent Connect → private offer → confirmed ETA →
     await expect(page.locator('body')).toHaveAttribute('data-role', 'report')
 
     const from = (
-      await store.pool.query<{ target: string; as_tech: boolean }>('SELECT target, as_tech FROM sandboxes')
+      await store.pool.query<{ target: string; as_tech: boolean }>(
+        'SELECT target, as_tech FROM sandboxes WHERE target IS NOT NULL',
+      )
     ).rows[0]!
     expect(from.as_tech).toBe(true)
     expect(from.target).toMatch(/^client:nj_/)

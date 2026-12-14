@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /** Locate bundled YAML policies and SQL migrations across Node, Vitest, and Next.js standalone runtimes. */
@@ -13,7 +13,7 @@ export function resolveRepoFile(...segments: string[]): string {
     resolve(/*turbopackIgnore: true*/ cwd, ...segments),
     resolve(/*turbopackIgnore: true*/ cwd, '..', ...segments),
     resolve(/*turbopackIgnore: true*/ cwd, '..', '..', ...segments),
-    fileURLToPath(new URL('../../' + segments.join('/'), import.meta.url)),
+    resolve(/*turbopackIgnore: true*/ dirname(fileURLToPath(import.meta.url)), '..', '..', ...segments),
   )
   for (const candidate of candidates) {
     if (existsSync(candidate)) return candidate

@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server'
 import { callbacks } from '../../../../../../packages/core/security.ts'
 import { snapshot } from '../../../../../../packages/core/snapshot.ts'
-import { enforceRateLimit, guardRequest, handleError, ipKey, requireScope } from '../../../lib/http.ts'
+import { enforceRateLimit, guardRequest, handleError, ipKey, requireAuth, requireScope } from '../../../lib/http.ts'
 import { getRuntime } from '../../../lib/runtime.ts'
 
 export const runtime = 'nodejs'
@@ -12,8 +12,9 @@ export async function GET(req: NextRequest) {
   const blocked = guardRequest(req, rt)
   if (blocked) return blocked
   try {
+    const user = await requireAuth(req, rt)
     await enforceRateLimit(rt.store, 'api:' + ipKey(req, rt), 240)
-    const scope = await requireScope(req, rt.store)
+    const scope = await requireScope(req, rt.store, user.id)
     if (rt.sseListeners >= 150) {
       return new Response(JSON.stringify({ error: 'Too many active listeners.' }), {
         status: 429,

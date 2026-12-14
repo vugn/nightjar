@@ -4,15 +4,15 @@ import { z } from 'zod'
 import { categories, type Facts } from '../triage/facts.ts'
 import { resolveRepoFile } from '../scripts/config.ts'
 
-const skills = z.enum(['plumbing', 'general', 'electrical', 'hvac', 'locksmith'])
-const tiers = ['primary', 'backup', 'vendor', 'manager', 'backup_manager'] as const
-const member = z.strictObject({
+export const skillSchema = z.enum(['plumbing', 'general', 'electrical', 'hvac', 'locksmith'])
+export const staffTiers = ['primary', 'backup', 'vendor', 'manager', 'backup_manager'] as const
+export const staffMemberSchema = z.strictObject({
   id: z.string().regex(/^[a-z][a-z0-9_]+$/),
-  name: z.string().trim().min(2),
-  tier: z.enum(tiers),
-  skills: z.array(skills).nonempty(),
+  name: z.string().trim().min(2).max(60),
+  tier: z.enum(staffTiers),
+  skills: z.array(skillSchema).nonempty(),
   consent: z.boolean(),
-  limit: z.int().positive(),
+  limit: z.int().positive().max(20),
 })
 const unique = (values: string[]) => new Set(values).size === values.length
 const schema = z.strictObject({
@@ -24,15 +24,15 @@ const schema = z.strictObject({
     .nonempty()
     .refine(unique),
   staff: z
-    .array(member)
+    .array(staffMemberSchema)
     .nonempty()
     .refine((staff) => unique(staff.map((s) => s.id))),
-  skill_map: z.partialRecord(z.enum(categories), skills),
+  skill_map: z.partialRecord(z.enum(categories), skillSchema),
 })
 export const roster = schema.parse(
   parse(readFileSync(resolveRepoFile('config', 'roster.demo.yaml'), 'utf8')),
 )
-export type Staff = z.infer<typeof member>
+export type Staff = z.infer<typeof staffMemberSchema>
 export type Duty = {
   onShift?: boolean
   tonight?: number
@@ -49,7 +49,7 @@ export const skillFor = (facts: Facts) =>
     ? 'plumbing'
     : (roster.skill_map[facts.category ?? 'other'] ?? 'general')
 
-export function rank(staff: Staff[], duty: Duties, skill: z.infer<typeof skills>, pool: Pool = 'team') {
+export function rank(staff: Staff[], duty: Duties, skill: z.infer<typeof skillSchema>, pool: Pool = 'team') {
   return staff
     .map((s, index) => {
       const d = duty[s.id] ?? {}
@@ -84,7 +84,7 @@ export function rank(staff: Staff[], duty: Duties, skill: z.infer<typeof skills>
     .sort(
       (a, b) =>
         Number(b.eligible) - Number(a.eligible) ||
-        tiers.indexOf(a.staff.tier) - tiers.indexOf(b.staff.tier) ||
+        staffTiers.indexOf(a.staff.tier) - staffTiers.indexOf(b.staff.tier) ||
         a.recent - b.recent ||
         a.last - b.last ||
         a.index - b.index,

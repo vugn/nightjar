@@ -1,12 +1,21 @@
 'use client'
 
+import Link from 'next/link'
 import { ArrowRight, ChevronRight, Radio } from 'lucide-react'
-import { useDesk } from './DeskProvider.tsx'
+import type { Config } from '../lib/client-api.ts'
 
-export function GuideView() {
-  const { session, openCallDialog } = useDesk()
-  if (!session) return null
-  const { config } = session
+export type GuideMeta = Pick<Config, 'voice' | 'phone' | 'ruleVersion' | 'rules'>
+
+export function GuideView({
+  meta,
+  signedIn,
+  onTryCall,
+}: {
+  meta: GuideMeta
+  signedIn: boolean
+  onTryCall?: () => void
+}) {
+  const rules = meta.rules ?? []
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
@@ -14,10 +23,10 @@ export function GuideView() {
         <p className="eyebrow m-0 text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
           NIGHTJAR / FIELD GUIDE
         </p>
-        <h1 className="m-0 mt-1 text-2xl font-bold tracking-tight text-[var(--ink)]">How it works</h1>
+        <h1 className="m-0 mt-1 font-display text-2xl font-bold tracking-tight text-[var(--ink)]">How it works</h1>
         <p className="m-0 mt-1 text-sm text-[var(--ink-muted)]">
-          Nora handles maintenance calls for a fictional apartment building. Use the switchboard to try both
-          sides of a call.
+          Nora handles maintenance calls for a fictional apartment building. Sign in to try the interactive dual-phone
+          demo or live Twilio Voice calls.
         </p>
       </div>
 
@@ -33,11 +42,11 @@ export function GuideView() {
           ],
           [
             'Dispatch',
-            'Alex and Priya simulate missed and declined calls. Accept as Jordan and enter an ETA, or decline to play the manager and review a simulated vendor.',
+            'Alex and Priya simulate missed and declined calls. Answer as Jordan with an ETA on the keypad, or decline to play the manager.',
           ],
           [
             'Follow through',
-            'With consent, Nora calls back with the confirmed ETA. A missed arrival triggers a new search.',
+            'With consent, Nora calls the resident phone back with the confirmed ETA. A missed arrival triggers a new search.',
           ],
         ].map(([title, body], i) => (
           <li
@@ -53,14 +62,24 @@ export function GuideView() {
         ))}
       </ol>
 
-      <button
-        type="button"
-        className="inline-flex w-fit items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
-        onClick={openCallDialog}
-      >
-        <span>Try a call</span>
-        <ArrowRight size={14} aria-hidden="true" />
-      </button>
+      {signedIn && onTryCall ? (
+        <button
+          type="button"
+          className="inline-flex h-10 w-fit items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
+          onClick={onTryCall}
+        >
+          <span>Try a call</span>
+          <ArrowRight size={14} aria-hidden="true" />
+        </button>
+      ) : (
+        <Link
+          href={signedIn ? '/desk' : '/sign-in'}
+          className="inline-flex h-10 w-fit items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-ink)] no-underline hover:bg-[var(--accent-hover)]"
+        >
+          <span>{signedIn ? 'Open live workspace' : 'Sign in to live demo'}</span>
+          <ArrowRight size={14} aria-hidden="true" />
+        </Link>
+      )}
 
       <section className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-5">
         <h2 className="m-0 flex items-center gap-2 text-base font-semibold text-[var(--ink)]">
@@ -68,18 +87,18 @@ export function GuideView() {
           <span>Twilio Voice &amp; Service Architecture</span>
         </h2>
         <p className="m-0 text-sm leading-relaxed text-[var(--ink-muted)]">
-          {config.phone
-            ? 'The demo line is configured for ' + config.voice + '.'
+          {meta.phone
+            ? 'The demo line is configured for ' + meta.voice + '.'
             : 'This build is in simulation mode. No telephone or paid AI connection is enabled.'}
         </p>
         <p className="m-0 text-sm leading-relaxed text-[var(--ink-muted)]">
-          Nightjar runs separated Web (Next.js App Router), Voice Gateway (Fastify Media Streams &amp;
-          ConversationRelay), and Durable Dispatch Worker services backed by PostgreSQL 17 and LISTEN/NOTIFY.
+          Nightjar runs separated Web (Next.js App Router with Better Auth), Voice Gateway (Fastify Media Streams
+          and ConversationRelay), and Durable Dispatch Worker services backed by PostgreSQL 17 and LISTEN/NOTIFY.
           Browser calling uses Twilio Voice SDK, and PSTN job offers use answering machine detection.
         </p>
         <p className="m-0 text-sm leading-relaxed text-[var(--ink-muted)]">
-          Replays use accelerated sample calls. The local simulation uses text rules and optional browser
-          speech. All staff and properties are fictional.
+          Interactive dual-phone scenarios use real PostgreSQL state transitions and timers. All staff and properties
+          are fictional.
         </p>
       </section>
 
@@ -87,12 +106,12 @@ export function GuideView() {
         <summary className="flex cursor-pointer items-center justify-between text-sm font-semibold text-[var(--ink)]">
           <span>Dispatch rules</span>
           <small className="num flex items-center gap-1 text-xs text-[var(--ink-muted)]">
-            {config.ruleVersion}
+            {meta.ruleVersion}
             <ChevronRight size={14} aria-hidden="true" />
           </small>
         </summary>
         <div className="mt-3 space-y-2 border-t border-[var(--border)] pt-3">
-          {config.rules.map((rule) => (
+          {rules.map((rule) => (
             <p className="m-0 flex flex-wrap items-center gap-2 text-xs text-[var(--ink-muted)]" key={rule.id}>
               <span
                 className={
@@ -117,9 +136,9 @@ export function GuideView() {
         <h2 className="m-0 text-base font-semibold text-[var(--ink)]">Privacy and safety</h2>
         <p className="m-0 text-sm leading-relaxed text-[var(--ink-muted)]">
           Use fictional details only. Nightjar stores no audio. The demo keeps structured reports, session
-          transcripts, consent, call identifiers, eligible return destinations and event history in PostgreSQL
-          for up to 24 hours. Clear your session in the ticket log. Voice providers may process call content
-          under their own policies.
+          transcripts, consent, call identifiers, eligible return destinations and event history in PostgreSQL for
+          up to 24 hours. Clear your session in the ticket log. Voice providers may process call content under
+          their own policies.
         </p>
         <p className="m-0 text-sm font-medium text-[var(--ink)]">
           This demo cannot send real help. For emergencies in the US, call 911 directly.

@@ -4,8 +4,6 @@ import '@fontsource-variable/ibm-plex-sans'
 import '@fontsource/ibm-plex-mono/400.css'
 import '@fontsource/ibm-plex-mono/600.css'
 import './globals.css'
-import { DeskProvider } from '../components/DeskProvider.tsx'
-import { AppShell } from '../components/AppShell.tsx'
 
 export const metadata: Metadata = {
   title: 'Nightjar · After-Hours Dispatch',
@@ -21,11 +19,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <script src="/theme-init.js" />
       </head>
-      <body>
-        <DeskProvider>
-          <AppShell>{children}</AppShell>
-        </DeskProvider>
-      </body>
+      <body>{children}</body>
     </html>
   )
 }

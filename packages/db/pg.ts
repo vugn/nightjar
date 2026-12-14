@@ -5,6 +5,7 @@ import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { Client, Pool, type PoolClient } from 'pg'
 import { resolveRepoFile } from '../scripts/config.ts'
 import { Conflict, type Audit, type Source, type Ticket } from '../dispatch/state.ts'
+import type { Staff } from '../dispatch/roster.ts'
 import * as schema from './schema.ts'
 import {
   day,
@@ -13,6 +14,7 @@ import {
   type CallRecord,
   type CallRole,
   type CallerIdentity,
+  type DutyOverride,
   type Job,
   type JobType,
   type Sandbox,
@@ -27,7 +29,10 @@ type TxContext = {
   notify: Set<string>
 }
 
-const migrationSql = readFileSync(resolveRepoFile('packages', 'db', 'migrations', '0001_init.sql'), 'utf8')
+const migrationSql = [
+  readFileSync(resolveRepoFile('packages', 'db', 'migrations', '0001_init.sql'), 'utf8'),
+  readFileSync(resolveRepoFile('packages', 'db', 'migrations', '0002_auth_and_roster.sql'), 'utf8'),
+].join('\n\n')
 const MIGRATION_LOCK_ID = 84729104
 
 function quoteIdent(name: string) {
@@ -46,6 +51,9 @@ function mapSandbox(r: typeof schema.sandboxes.$inferSelect): Sandbox {
     muted: r.muted,
     origin_hash: r.origin_hash,
     draft: r.draft ?? null,
+    user_id: r.user_id ?? null,
+    custom_staff: (r.custom_staff as Staff[] | null) ?? null,
+    duty_overrides: (r.duty_overrides as Record<string, DutyOverride> | null) ?? null,
   }
 }
 
@@ -188,12 +196,12 @@ export class PgStore implements Store {
     await ctx.client.query('SELECT pg_advisory_xact_lock(hashtext($1), 0)', [scope])
   }
 
-  async create(origin: string | null = null) {
+  async create(origin: string | null = null, userId: string | null = null) {
     const id = uid()
     const now = this.clock()
     await this.orm()
       .insert(schema.sandboxes)
-      .values({ id, created: now, expires: now + day, origin_hash: origin })
+      .values({ id, created: now, expires: now + day, origin_hash: origin, user_id: userId })
     await this.touch(id)
     return id
   }
@@ -204,6 +212,28 @@ export class PgStore implements Store {
       .from(schema.sandboxes)
       .where(and(eq(schema.sandboxes.id, id), sql`${schema.sandboxes.expires} > ${this.clock()}`))
     return row ? mapSandbox(row) : undefined
+  }
+
+  async findSandboxForUser(userId: string) {
+    const [row] = await this.orm()
+      .select()
+      .from(schema.sandboxes)
+      .where(and(eq(schema.sandboxes.user_id, userId), sql`${schema.sandboxes.expires} > ${this.clock()}`))
+      .orderBy(desc(schema.sandboxes.created))
+      .limit(1)
+    return row ? mapSandbox(row) : undefined
+  }
+
+  async setSandboxRoster(
+    id: string,
+    staff: Staff[] | null,
+    dutyOverrides: Record<string, DutyOverride> | null,
+  ) {
+    await this.orm()
+      .update(schema.sandboxes)
+      .set({ custom_staff: staff, duty_overrides: dutyOverrides })
+      .where(eq(schema.sandboxes.id, id))
+    await this.touch(id)
   }
 
   async getDraft(id: string) {

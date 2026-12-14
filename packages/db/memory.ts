@@ -1,4 +1,5 @@
 import { Conflict, type Audit, type Source, type Ticket } from '../dispatch/state.ts'
+import type { Staff } from '../dispatch/roster.ts'
 import {
   day,
   uid,
@@ -6,6 +7,7 @@ import {
   type CallRecord,
   type CallRole,
   type CallerIdentity,
+  type DutyOverride,
   type Job,
   type JobType,
   type Sandbox,
@@ -46,7 +48,7 @@ export class MemoryStore implements Store {
 
   async lockScope(_scope: string) {}
 
-  async create(origin: string | null = null) {
+  async create(origin: string | null = null, userId: string | null = null) {
     const id = uid()
     const now = this.clock()
     this.sandboxes.set(id, {
@@ -59,6 +61,9 @@ export class MemoryStore implements Store {
       muted: false,
       origin_hash: origin,
       draft: null,
+      user_id: userId,
+      custom_staff: null,
+      duty_overrides: null,
     })
     return id
   }
@@ -66,6 +71,25 @@ export class MemoryStore implements Store {
   async scope(id: string) {
     const row = this.sandboxes.get(id)
     return row && row.expires > this.clock() ? structuredClone(row) : undefined
+  }
+
+  async findSandboxForUser(userId: string) {
+    const now = this.clock()
+    const matches = [...this.sandboxes.values()]
+      .filter((s) => s.user_id === userId && s.expires > now)
+      .sort((a, b) => b.created - a.created)
+    return matches[0] ? structuredClone(matches[0]) : undefined
+  }
+
+  async setSandboxRoster(
+    id: string,
+    staff: Staff[] | null,
+    dutyOverrides: Record<string, DutyOverride> | null,
+  ) {
+    const row = this.sandboxes.get(id)
+    if (!row) return
+    row.custom_staff = staff ? structuredClone(staff) : null
+    row.duty_overrides = dutyOverrides ? structuredClone(dutyOverrides) : null
   }
 
   async getDraft(id: string) {

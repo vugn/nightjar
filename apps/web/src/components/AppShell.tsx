@@ -2,14 +2,15 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Moon, Phone, Sun, Volume2, VolumeX } from 'lucide-react'
+import { LogOut, Moon, Phone, Sun, Volume2, VolumeX } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { hush, say } from '../lib/client-api.ts'
 import { useDesk } from './DeskProvider.tsx'
 
 const navItems = [
-  { href: '/', label: 'Switchboard' },
+  { href: '/desk', label: 'Live Demo' },
   { href: '/tickets', label: 'Ticket log' },
+  { href: '/roster', label: 'Roster' },
   { href: '/how-it-works', label: 'How it works' },
 ] as const
 
@@ -28,7 +29,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     warning,
     setWarning,
     openCallDialog,
-    selectedId,
+    deskTab,
+    signOut,
     name,
   } = useDesk()
   const [speechCapable, setSpeechCapable] = useState(false)
@@ -58,25 +60,21 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         ) : (
           <p role="status" className="m-0 text-sm text-[var(--ink-muted)]">
-            Opening the night desk…
+            Opening the night desk...
           </p>
         )}
       </div>
     )
   }
 
-  const activeTicket = session.data.tickets.find((t) => t.id === selectedId)
-  const previewMode = !activeTicket
-  const badgeText =
-    session.config.voice !== 'off'
-      ? activeTicket?.channel === 'voice'
-        ? 'Twilio'
-        : previewMode
-          ? 'Simulated'
-          : 'Sandbox'
-      : previewMode
-        ? 'Simulated'
-        : 'Sandbox'
+  const { user } = session
+  const roleLabel =
+    user.role === 'admin'
+      ? 'Admin · ' + user.name
+      : user.role === 'technician'
+        ? 'Tech · ' + user.name
+        : 'Resident · Unit ' + (user.unit || '3B')
+  const hideBarOnStage = pathname === '/desk' && deskTab === 'stage'
 
   return (
     <div className="min-h-screen bg-[var(--canvas)] text-[var(--ink)]">
@@ -84,7 +82,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="mx-auto flex h-14 max-w-[1344px] items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <Link
-              href="/"
+              href="/desk"
               className="flex shrink-0 items-center gap-2 text-base font-bold tracking-tight text-[var(--ink)] no-underline"
             >
               <svg
@@ -97,12 +95,12 @@ export function AppShell({ children }: { children: ReactNode }) {
               </svg>
               <span>Nightjar</span>
             </Link>
-            <span className="hidden rounded border border-[var(--border)] bg-[var(--slate-pill)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-muted)] sm:inline-block">
-              {badgeText}
+            <span className="hidden truncate rounded border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--ink)] sm:inline-block">
+              {roleLabel}
             </span>
           </div>
 
-          <nav aria-label="Main" className="hidden h-full items-center gap-5 md:flex">
+          <nav aria-label="Main" className="hidden h-full items-center gap-4 md:flex">
             {navItems.map((item) => {
               const current = pathname === item.href
               return (
@@ -111,7 +109,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   href={item.href}
                   aria-current={current ? 'page' : undefined}
                   className={
-                    'inline-flex h-14 items-center border-b-2 px-2 text-sm font-medium no-underline ' +
+                    'inline-flex h-14 items-center whitespace-nowrap border-b-2 px-1.5 text-sm font-medium no-underline ' +
                     (current
                       ? 'border-[var(--accent)] text-[var(--ink)]'
                       : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]')
@@ -163,6 +161,15 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Phone size={14} fill="currentColor" aria-hidden="true" />
               <span>Try a call</span>
             </button>
+            <button
+              type="button"
+              aria-label="Sign out"
+              onClick={() => void signOut()}
+              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-hover)] sm:h-9 sm:px-3"
+            >
+              <LogOut size={13} aria-hidden="true" />
+              <span className="hidden sm:inline">Sign out</span>
+            </button>
           </div>
         </div>
         <nav
@@ -177,7 +184,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 href={item.href}
                 aria-current={current ? 'page' : undefined}
                 className={
-                  'inline-flex h-10 items-center whitespace-nowrap border-b-2 px-2 text-xs font-medium no-underline ' +
+                  'inline-flex h-10 items-center whitespace-nowrap border-b-2 px-1.5 text-xs font-medium no-underline ' +
                   (current
                     ? 'border-[var(--accent)] text-[var(--ink)]'
                     : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]')
@@ -191,7 +198,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
 
       <main className="mx-auto max-w-[1344px] px-4 py-6 sm:px-6">
-        {phone.bar}
+        {!hideBarOnStage && phone.bar}
         {phone.error && (
           <p
             role="alert"

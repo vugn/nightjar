@@ -8,7 +8,7 @@ import { Dialog } from './CallDialog.tsx'
 import { useDesk } from './DeskProvider.tsx'
 
 export function TicketsView() {
-  const { session, selectTicket, clearSession, openCallDialog } = useDesk()
+  const { session, selectTicket, clearSession, reseedSession, openCallDialog, busy } = useDesk()
   const [confirm, setConfirm] = useState(false)
   if (!session) return null
 
@@ -89,14 +89,24 @@ export function TicketsView() {
           <p className="m-0 mt-1 text-sm text-[var(--ink-muted)]">
             Try a call to see the report, rules and dispatch decisions here.
           </p>
-          <button
-            type="button"
-            className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
-            onClick={openCallDialog}
-          >
-            <span>Try a call</span>
-            <ArrowRight size={14} aria-hidden="true" />
-          </button>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <button
+              type="button"
+              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
+              onClick={openCallDialog}
+            >
+              <span>Try a call</span>
+              <ArrowRight size={14} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void reseedSession()}
+              className="inline-flex h-9 items-center rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-hover)] disabled:opacity-50"
+            >
+              Load role samples
+            </button>
+          </div>
         </section>
       )}
 

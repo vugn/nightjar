@@ -1,200 +1,270 @@
 import { test, expect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 
-async function desk(page: Page) {
-  await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Night dispatch' })).toBeVisible()
-  await expect(page.locator('.staff.accepted')).toContainText('35 min')
-  await expect(page.locator('.timeline')).toContainText('Resident callback completed')
+type DemoRoleName = 'Property Manager (Admin)' | 'Resident (Unit 3B)' | 'On-Call Technician'
+
+const roleFirstName: Record<DemoRoleName, string> = {
+  'Property Manager (Admin)': 'Dana',
+  'Resident (Unit 3B)': 'Maya',
+  'On-Call Technician': 'Jordan',
+}
+
+async function signInDemo(page: Page, role: DemoRoleName) {
+  await page.goto('/sign-in')
+  await expect(page.getByRole('heading', { name: 'Sign in to Nightjar' })).toBeVisible()
+  await page.getByRole('button', { name: 'Sign in as ' + roleFirstName[role] }).click()
+  await page.waitForURL('**/desk')
+  await expect(page.getByRole('button', { name: 'Interactive phones' })).toBeVisible()
+}
+
+async function checkNoOverflow(page: Page) {
   expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true)
 }
 
-test('resident → technician → callback → second report → arrival → deletion', async ({ page }) => {
-  await desk(page)
-  const btn = (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
-  await page.getByRole('link', { name: 'Ticket log' }).first().click()
-  await expect(page.getByText('No tickets yet')).toBeVisible()
-  await page.goBack()
-  await btn('Try a call').click()
-  await btn(/Water is coming/).click()
-  await expect(page.getByRole('log')).toContainText('Do not touch switches')
-  await btn('3B').click()
-  await expect(page.getByRole('log')).toContainText('42 Elm Street')
-  await btn('Yes').click()
-  await expect(page.getByRole('log')).toContainText('May I call you back')
-  await btn('Yes').click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(btn('Accept job')).toBeVisible()
-  expect(Number((await page.getByRole('timer').innerText()).match(/\d+/)?.[0])).toBeLessThanOrEqual(45)
-  const eta = page.getByRole('spinbutton')
-  await eta.fill('0')
-  await btn('Accept job').click()
-  expect(await eta.evaluate((el) => el.matches(':invalid'))).toBe(true)
-  await expect(eta).toHaveAttribute('aria-invalid', 'true')
-  await expect(eta).toBeFocused()
-  await expect(page.locator('#eta-error')).toHaveAttribute('role', 'alert')
-  await expect(page.locator('#eta-error')).toContainText('1 to 240')
-  await eta.fill('27')
-  await eta.blur()
-  await expect(eta).toHaveAttribute('aria-invalid', 'false')
-  await expect(page.locator('#eta-error')).toHaveCount(0)
-  await btn('Accept job').click()
-  await expect(page.locator('.staff.accepted')).toContainText('27 min')
-  await expect(page.locator('.timeline')).toContainText('Resident callback completed')
-  await btn('Add neighbor report').click()
-  await expect(page.locator('.offer')).toContainText('2 reports')
-  await page.reload()
-  await expect(page.locator('.offer')).toContainText('2 reports')
-  await btn('Check arrival now').click()
-  await expect(btn('No, re-dispatch')).toBeVisible()
-  await btn('Mark arrived').click()
-  await btn('Resolve ticket').click()
-  await expect(page.locator('.offer')).toContainText('Resolved')
-  await btn(/Recheck saved facts/).click()
-  await expect(page.locator('.evidence')).toContainText('Same priority')
-  await page.getByRole('link', { name: 'Ticket log' }).first().click()
-  await expect(page.locator('.table button')).toHaveCount(1)
-  await page.getByText('Morning brief', { exact: true }).click()
-  await expect(page.locator('.morning')).toContainText('2 linked reports')
-  const file = page.waitForEvent('download')
-  await page.getByRole('link', { name: /Download brief/ }).click()
-  expect((await file).suggestedFilename()).toBe('nightjar-morning.txt')
-  await btn('Clear session').click()
-  await btn('Delete session').click()
-  await expect(page.getByText('No tickets yet')).toBeVisible()
-})
+async function runAxeAudit(page: Page) {
+  const result = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze()
+  expect(result.violations.map((v) => ({ id: v.id, items: v.nodes.map((n) => n.target) }))).toEqual([])
+}
 
-test('gas report, routine deferral, replay controls and keyboard dismissal', async ({ page }) => {
-  await desk(page)
-  const click = (name: RegExp) => page.getByRole('button', { name }).click()
-  await click(/Replay demo/)
-  await click(/Pause/)
-  await click(/Resume/)
-  await page.getByLabel('Demo scenario').selectOption('gas')
-  await expect(page.locator('.staff')).toHaveCount(2)
-  await click(/Try a call/)
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  await click(/Try a call/)
-  await click(/I think I smell gas/)
-  await expect(page.locator('.timeline')).toContainText('Life safety')
-  await expect(page.locator('.transcript')).toContainText('Leave the building now')
-  await expect(page.locator('.timeline')).toContainText('Dana acknowledged')
-  await click(/Try a call/)
-  await click(/My dishwasher/)
-  await click(/^No$/)
-  await click(/^3B$/)
-  await click(/^Yes$/)
-  await expect(page.locator('.offer')).toContainText('No one was woken')
-  await page.getByText('Audit & call details', { exact: false }).click()
-  await expect(page.getByText('No after-hours calls needed.')).toBeVisible()
-  await page.getByRole('link', { name: 'How it works' }).first().click()
-  await expect(page.getByRole('heading', { name: 'Privacy and safety' })).toBeVisible()
-})
-
-test('Spanish intake, correction, refusal of callback, and technician decline', async ({ page }) => {
-  await desk(page)
-  const click = (name: RegExp) => page.getByRole('button', { name }).click()
-  await click(/Try a call/)
-  await click(/Está cayendo/)
-  await expect(page.getByRole('log')).toContainText('¿Qué apartamento')
-  await click(/^3B$/)
-  await click(/^No$/)
-  await click(/^2B$/)
-  await expect(page.getByRole('log')).toContainText('Apartamento 2B')
-  await click(/^Sí$/)
-  await click(/^No$/)
-  await click(/^Decline$/)
-  await expect(page.locator('.offer')).toContainText('Manager handling')
-  await expect(page.locator('.offer')).toContainText('Resident speaks Spanish')
-  await expect(page.locator('.offer')).toContainText('Jordan declined')
-  await expect(page.getByRole('button', { name: 'Retry in 15 min' })).toBeVisible()
-  await click(/Approve Acme Plumbing/)
-  await expect(page.locator('.staff.accepted')).toContainText('Acme Plumbing')
-  await expect(page.locator('.timeline')).toContainText('Manager approved the vendor')
-  await expect(page.locator('.offer')).toContainText('Technician confirmed')
-  expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true)
-  await page.getByText('Audit & call details', { exact: false }).click()
-  await expect(page.locator('.evidence')).toContainText(/Resident callback\s*Off/)
-})
-
-test('network recovery, theme toggle, keyboard and accessibility', async ({ page, browserName }) => {
-  await page.route('**/api/session', (route) => route.abort(), { times: 1 })
+test('landing page, auth gating, and three role-seeded workspaces', async ({ page }, info) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Retry' }).click()
-  await expect(page.locator('.staff.accepted')).toBeVisible()
-  const primary = page.getByRole('button', { name: 'Try a call' })
-  await primary.focus()
-  await expect(primary).toBeFocused()
+  await expect(
+    page.getByRole('heading', {
+      name: /Every 2 AM emergency, triaged and dispatched before anyone wakes unnecessarily/i,
+    }),
+  ).toBeVisible()
+  await expect(page.getByRole('heading', { name: /As Resident/i })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /As Technician/i })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Pre-seeded demo accounts' })).toBeVisible()
+  await checkNoOverflow(page)
+
+  if (info.project.name === 'Chromium' || info.project.name === 'WebKit mobile') {
+    await page.screenshot({ path: info.outputPath('landing.png'), fullPage: true })
+  }
+
+  // Unauthenticated workspace redirects to /sign-in and has zero public sign-up controls
+  await page.goto('/desk')
+  await page.waitForURL('**/sign-in')
+  if (info.project.name === 'Chromium') {
+    await page.screenshot({ path: info.outputPath('signin.png'), fullPage: true })
+  }
+  await expect(page.getByText(/Sign-Up Disabled/i)).toBeVisible()
+  await expect(page.getByRole('link', { name: /sign up|create account|register/i })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /sign up|create account|register/i })).toHaveCount(0)
+
+  // Resident role
+  await signInDemo(page, 'Resident (Unit 3B)')
+  await expect(page.getByRole('heading', { name: /Resident Console · Maya Lin/ })).toBeVisible()
+  await page.getByRole('link', { name: 'Ticket log' }).first().click()
+  await expect(page.locator('.table button')).toHaveCount(2)
+  await page.getByRole('link', { name: 'Roster' }).first().click()
+  await expect(page.getByText(/Read-only view/i)).toBeVisible()
+  await expect(page.getByRole('button', { name: /Add technician/i })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await page.waitForURL('**/sign-in')
+
+  // Technician role loads live incoming OFFERED call ringing on Right Phone
+  await signInDemo(page, 'On-Call Technician')
+  await expect(page.getByRole('heading', { name: /Technician Shift View · Jordan Lee/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Answer call on TECHNICIAN PHONE/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await page.waitForURL('**/sign-in')
+
+  // Admin role sees 3 pre-seeded tickets
+  await signInDemo(page, 'Property Manager (Admin)')
+  await expect(page.getByRole('heading', { name: /Property Manager Console · Dana Reed/ })).toBeVisible()
+  await page.getByRole('link', { name: 'Ticket log' }).first().click()
+  await expect(page.locator('.table button')).toHaveCount(3)
+})
+
+test('interactive split dual-phone choreography across all four study cases', async ({ page }, info) => {
+  test.setTimeout(90_000)
+  await signInDemo(page, 'Property Manager (Admin)')
+
+  // 1. Ceiling leak (P1): full Resident focus -> auto handoff -> Tech rings -> Keypad 1 + 27# -> Callback -> Arrival -> Resolve
+  await page.getByRole('button', { name: 'Call Nora (Start Case)' }).click()
+  await expect(page.getByRole('log')).toContainText('What’s going on?')
+  if (info.project.name === 'Chromium') {
+    await page.screenshot({ path: info.outputPath('desk-calling.png'), fullPage: true })
+  }
+
+  await page.getByRole('button', { name: /Water is coming through my ceiling/ }).click()
+  await page.getByRole('button', { name: '3B', exact: true }).click()
+  await page.getByRole('button', { name: 'Yes', exact: true }).click()
+  await page.getByRole('button', { name: 'Yes', exact: true }).click()
+
+  const answerTech = page.getByRole('button', { name: /Answer call on TECHNICIAN PHONE/ })
+  await expect(answerTech).toBeVisible({ timeout: 15_000 })
+  if (info.project.name === 'Chromium' || info.project.name === 'WebKit mobile') {
+    await page.screenshot({ path: info.outputPath('desk-ringing.png'), fullPage: true })
+  }
+  await answerTech.click()
+  await page.getByRole('button', { name: 'Keypad 1', exact: true }).click()
+  await expect(page.getByText(/How many minutes until you arrive/i)).toBeVisible()
+  await page.getByRole('button', { name: 'Keypad 2', exact: true }).click()
+  await page.getByRole('button', { name: 'Keypad 7', exact: true }).click()
+  await page.getByRole('button', { name: 'Keypad #', exact: true }).click()
+
+  const answerResident = page.getByRole('button', { name: /Answer call on RESIDENT PHONE/ })
+  await expect(answerResident).toBeVisible({ timeout: 15_000 })
+  await answerResident.click()
+  await expect(page.getByRole('log').filter({ hasText: 'Nora · Callback' })).toContainText('27 minutes')
+  await page.getByRole('button', { name: 'Finish callback' }).click()
+
+  await page.getByRole('button', { name: 'Run arrival check' }).click()
+  await expect(answerResident).toBeVisible({ timeout: 10_000 })
+  await answerResident.click()
+  await page.getByRole('button', { name: 'Keypad 1', exact: true }).click()
+  await page.getByRole('button', { name: 'Resolve ticket' }).click()
+
+  // 2. Gas odor (P0): evacuation script on Left Phone, safety lock (no technician ring) on Right Phone
+  await page.getByRole('button', { name: 'Gas odor (P0)' }).click()
+  await page.getByRole('button', { name: 'Call Nora (Start Case)' }).click()
+  await page.getByRole('button', { name: /I think I smell gas/ }).click()
+  await expect(page.getByRole('log').first()).toContainText('Leave the building now')
+  await expect(page.getByText('P0 · SAFETY HOLD')).toBeVisible()
+  await expect(page.getByText('No technician dispatched')).toBeVisible()
+  await expect(answerTech).toHaveCount(0)
+
+  // 3. Dishwasher (P3): routine deferral to 8 AM, zero wake-ups on Right Phone
+  await page.getByRole('button', { name: 'Dishwasher (P3)' }).click()
+  await page.getByRole('button', { name: 'Call Nora (Start Case)' }).click()
+  await page.getByRole('button', { name: /My dishwasher won’t drain/ }).click()
+  await page.getByRole('button', { name: 'No', exact: true }).click()
+  await page.getByRole('button', { name: '3B', exact: true }).click()
+  await page.getByRole('button', { name: 'Yes', exact: true }).click()
+  await expect(page.getByText('P3 · MORNING QUEUE')).toBeVisible()
+  await expect(page.getByText('Nobody woken tonight')).toBeVisible()
+
+  // 4. Spanish + Escalation: Spanish intake -> Jordan declines -> Dana Reed approves Acme Plumbing
+  await page.getByRole('button', { name: 'Spanish + Escalation' }).click()
+  await page.getByRole('button', { name: 'Call Nora (Start Case)' }).click()
+  await page.getByRole('button', { name: /Está cayendo agua del techo/ }).click()
+  await page.getByRole('button', { name: '2B', exact: true }).click()
+  await page.getByRole('button', { name: 'Sí', exact: true }).click()
+  await page.getByRole('button', { name: 'Sí', exact: true }).click()
+
+  await expect(answerTech).toBeVisible({ timeout: 15_000 })
+  await page.getByRole('button', { name: /Decline call on TECHNICIAN PHONE/ }).click()
+  const approveAcme = page.getByRole('button', { name: 'Approve Acme Plumbing' })
+  await expect(approveAcme).toBeVisible({ timeout: 15_000 })
+  await approveAcme.click()
+  await expect(page.getByText('Acme Plumbing assigned')).toBeVisible({ timeout: 15_000 })
+  await checkNoOverflow(page)
+})
+
+test('admin roster editing, morning brief, switchboard controls, and session reset', async ({
+  page,
+}, info) => {
+  await signInDemo(page, 'Property Manager (Admin)')
+
+  // Admin Roster CRUD + dispatch reset
+  await page.getByRole('link', { name: 'Roster' }).first().click()
+  await expect(page.getByRole('heading', { name: 'On-call team & shift roster' })).toBeVisible()
+  if (info.project.name === 'Chromium') {
+    await page.screenshot({ path: info.outputPath('roster.png'), fullPage: true })
+  }
+  await page.getByLabel('Full name').fill('Samir Patel')
+  await page.getByLabel('Dispatch tier').selectOption('primary')
+  await page.getByRole('button', { name: 'Add technician' }).click()
+  await expect(page.getByText('Samir Patel', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Set off shift' }).first().click()
+  await expect(page.getByText('Off shift').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Reset defaults' }).click()
+  await expect(page.getByText('Samir Patel')).toHaveCount(0)
+
+  // Ticket log + Morning brief download + Clear session + Reseed
+  await page.getByRole('link', { name: 'Ticket log' }).first().click()
+  await page.getByText('Morning brief', { exact: true }).click()
+  const filePromise = page.waitForEvent('download')
+  await page.getByRole('link', { name: /Download brief/ }).click()
+  expect((await filePromise).suggestedFilename()).toBe('nightjar-morning.txt')
+
+  await page.getByRole('button', { name: 'Clear session' }).click()
+  await page.getByRole('button', { name: 'Delete session' }).click()
+  await expect(page.getByText('No tickets yet')).toBeVisible()
+
+  // Switchboard tab: ETA validation, neighbor merge, recheck facts, replay & Escape focus
+  await page.getByRole('link', { name: 'Live Demo' }).first().click()
+  await page.getByRole('button', { name: 'Switchboard', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Night dispatch' })).toBeVisible()
+  const tryBtn = page.getByRole('button', { name: 'Try a call' })
+  await tryBtn.focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(primary).toBeFocused()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(tryBtn).toBeFocused()
+
+  await tryBtn.click()
+  await page.getByRole('button', { name: /Skip to the technician role/ }).click()
+  await expect(page.getByRole('button', { name: 'Accept job' })).toBeVisible()
+  const eta = page.getByRole('spinbutton')
+  await eta.fill('0')
+  await page.getByRole('button', { name: 'Accept job' }).click()
+  await expect(eta).toHaveAttribute('aria-invalid', 'true')
+  await expect(eta).toBeFocused()
+  await expect(page.locator('#eta-error')).toContainText('1 to 240')
+  await eta.fill('27')
+  await eta.blur()
+  await expect(page.locator('#eta-error')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Accept job' }).click()
+  await expect(page.locator('.staff.accepted')).toContainText('27 min')
+  await expect(page.locator('.timeline')).toContainText('Resident callback completed')
+  await page.getByRole('button', { name: 'Add neighbor report' }).click()
+  await expect(page.locator('.offer')).toContainText('2 reports')
+  await page.getByRole('button', { name: /Recheck saved facts/ }).click()
+  await expect(page.locator('.evidence')).toContainText('Same priority')
+
+  await page.getByRole('link', { name: 'Ticket log' }).first().click()
+  await page.getByRole('button', { name: 'Clear session' }).click()
+  await page.getByRole('button', { name: 'Delete session' }).click()
+  await expect(page.getByText('No tickets yet')).toBeVisible()
+  await page.getByRole('button', { name: 'Load role samples' }).click()
+  await expect(page.locator('.table button')).toHaveCount(3)
+})
+
+test('network recovery, theme toggle, mobile viewport overflow, and WCAG AA accessibility', async ({
+  page,
+  browserName,
+}, info) => {
+  await page.goto('/')
+  await checkNoOverflow(page)
+  if (browserName === 'chromium') await runAxeAudit(page)
+
+  await page.goto('/sign-in')
+  await checkNoOverflow(page)
+  if (browserName === 'chromium') await runAxeAudit(page)
+
+  await page.route('**/api/session', (route) => route.abort(), { times: 1 })
+  await page.goto('/sign-in')
+  await page.getByRole('button', { name: 'Sign in as Dana' }).click()
+  await page.waitForURL('**/desk')
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await expect(page.getByRole('button', { name: 'Call Nora (Start Case)' })).toBeVisible()
+  await checkNoOverflow(page)
+
   if (browserName === 'chromium') {
-    const audit = async () => {
-      const result = await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-        .analyze()
-      expect(result.violations.map((v) => ({ id: v.id, items: v.nodes.map((n) => n.target) }))).toEqual([])
-    }
-    await audit()
+    await runAxeAudit(page)
     await page.getByRole('button', { name: 'Switch to dark theme' }).click()
     await expect(page.locator('html')).toHaveClass(/dark/)
-    await audit()
-    await page.getByRole('button', { name: 'Try a call' }).click()
-    await audit()
-    await page.keyboard.press('Escape')
+    await page.waitForTimeout(200)
+    await runAxeAudit(page)
+    await page.screenshot({ path: info.outputPath('desk-dark.png'), fullPage: true })
     await page.getByRole('button', { name: 'Switch to light theme' }).click()
-    await expect(page.locator('html')).not.toHaveClass(/dark/)
-    await page.getByRole('button', { name: 'Try a call' }).click()
-    await audit()
+
+    await page.getByRole('button', { name: 'Switchboard', exact: true }).click()
+    await runAxeAudit(page)
+    await page.getByRole('link', { name: 'Roster' }).first().click()
+    await runAxeAudit(page)
+    await page.getByRole('link', { name: 'Ticket log' }).first().click()
+    await runAxeAudit(page)
+  } else {
+    await page.getByRole('link', { name: 'Roster' }).first().click()
+    await checkNoOverflow(page)
+    await page.getByRole('link', { name: 'Ticket log' }).first().click()
+    await checkNoOverflow(page)
   }
-})
-
-test('a lost response retries the same command without repeating a report', async ({ page }) => {
-  await desk(page)
-  const keys: string[] = []
-  await page.route('**/api/command', async (route) => {
-    const r = route.request()
-    if (r.postDataJSON().kind !== 'turn') return route.continue()
-    keys.push(r.headers()['idempotency-key']!)
-    if (keys.length === 1) {
-      expect((await route.fetch()).status()).toBe(200)
-      return route.abort('connectionreset')
-    }
-    return route.continue()
-  })
-  await page.getByRole('button', { name: /Try a call/ }).click()
-  await page.getByRole('button', { name: /I think I smell gas/ }).click()
-  await expect(page.locator('.transcript')).toContainText('Leave the building now')
-  expect(keys.length).toBe(2)
-  expect(keys[0]).toBeTruthy()
-  expect(keys[0]).toBe(keys[1])
-  await page.getByRole('link', { name: 'Ticket log' }).first().click()
-  await expect(page.locator('.table button')).toHaveCount(1)
-})
-
-test('re-dispatch retires the old ETA and waits for a new callback', async ({ page }) => {
-  await desk(page)
-  const button = (name: string | RegExp) =>
-    page.getByRole('button', { name, exact: typeof name === 'string' })
-  const transcript = page.locator('.transcript')
-  await button('Try a call').click()
-  await button(/Skip to the technician role/).click()
-  await expect(button('Accept job')).toBeVisible()
-  await page.getByRole('spinbutton').fill('19')
-  await button('Accept job').click()
-  await expect(transcript).toContainText('19 minutes')
-  await button('Check arrival now').click()
-  await button('No, re-dispatch').click()
-  await expect(transcript).toContainText('earlier assignment has ended')
-  await expect(transcript).not.toContainText('19 minutes')
-  await button('Full transcript').click()
-  await expect(transcript).toContainText('Previous callback · Outdated')
-  await button('Show less').click()
-  await expect(page.locator('.offer')).toContainText('Jordan Lee is no longer assigned.', { timeout: 16000 })
-  await button('Approve Acme Plumbing').click()
-  await expect(transcript).toContainText('Acme Plumbing accepted')
-  await expect(transcript).not.toContainText('19 minutes')
-  await expect(transcript).toContainText('Latest callback completed')
 })

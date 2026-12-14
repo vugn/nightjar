@@ -749,7 +749,7 @@ function SwitchboardInner({ session }: { session: NonNullable<ReturnType<typeof 
   const timelineRows = timeline(t, events).filter((l) => l.at <= playback.at)
   const currentOffer = active(t)
   const legs = data.calls.filter((c) => c.ticket === t.id)
-  const duration = t.accepted ? Math.round((t.accepted - t.created) / 1000) + 's' : '—'
+  const duration = t.accepted ? Math.round((t.accepted - t.created) / 1000) + 's' : 'Pending'
 
   const updateNotice =
     t.state === 'CANCELLED'
@@ -1154,7 +1154,7 @@ function SwitchboardInner({ session }: { session: NonNullable<ReturnType<typeof 
                           <b className="text-[var(--ink)]">
                             {a.staff.name} · {words(a.status)}
                           </b>{' '}
-                          — {a.reason} · {a.simulated ? 'Simulated' : t.channel === 'voice' ? 'Twilio' : 'You'}
+                          · {a.reason} · {a.simulated ? 'Simulated' : t.channel === 'voice' ? 'Twilio' : 'You'}
                         </p>
                       ))}
                       {t.ranking

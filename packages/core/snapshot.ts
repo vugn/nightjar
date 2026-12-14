@@ -1,5 +1,6 @@
 import { active, type Ticket } from '../dispatch/state.ts'
-import type { Store } from '../db/interface.ts'
+import { roster, type Staff } from '../dispatch/roster.ts'
+import type { DutyOverride, Store } from '../db/interface.ts'
 import type { Intake } from './intake.ts'
 import { handoff } from './brief.ts'
 
@@ -25,6 +26,8 @@ export async function snapshot(s: Store, scope: string) {
     expires: row?.expires ?? 0,
     intake: (inProgressData as Intake | null) ?? null,
     summary: summary(tickets),
+    staff: (row?.custom_staff as Staff[] | null) ?? roster.staff,
+    dutyOverrides: (row?.duty_overrides as Record<string, DutyOverride> | null) ?? {},
   }
 }
 

@@ -17,8 +17,16 @@ export type Config = {
   rules: typeof publicRules
 }
 
+export type AuthUser = {
+  id: string
+  name: string
+  email: string
+  role: 'admin' | 'resident' | 'technician'
+  unit: string | null
+  staffId: string | null
+}
 export type Case = { ticket: Ticket; events: Audit[] }
-export type Session = { data: Snapshot; config: Config; samples: Record<Example, Case> }
+export type Session = { user: AuthUser; data: Snapshot; config: Config; samples: Record<Example, Case> }
 export type Send = (action: Command) => Promise<{ data: Snapshot; id?: string }>
 
 export async function request<T>(path: string, method = 'GET', data?: unknown): Promise<T> {

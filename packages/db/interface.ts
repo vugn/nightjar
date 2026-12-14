@@ -1,8 +1,11 @@
 import { randomBytes } from 'node:crypto'
 import type { Audit, Source, Ticket } from '../dispatch/state.ts'
+import type { Staff } from '../dispatch/roster.ts'
 
 export const day = 86_400_000
 export const uid = () => randomBytes(20).toString('hex')
+
+export type DutyOverride = { onShift?: boolean }
 
 export type Sandbox = {
   id: string
@@ -14,6 +17,9 @@ export type Sandbox = {
   muted: boolean
   origin_hash: string | null
   draft: unknown | null
+  user_id: string | null
+  custom_staff: Staff[] | null
+  duty_overrides: Record<string, DutyOverride> | null
 }
 
 export type JobType = 'step' | 'timeout' | 'callback' | 'arrival' | 'retry' | 'dial' | 'check' | 'confirm'
@@ -81,8 +87,10 @@ export interface Store {
   lockScope(scope: string): Promise<void>
 
   // Sandboxes & drafts
-  create(origin?: string | null): Promise<string>
+  create(origin?: string | null, userId?: string | null): Promise<string>
   scope(id: string): Promise<Sandbox | undefined>
+  findSandboxForUser(userId: string): Promise<Sandbox | undefined>
+  setSandboxRoster(id: string, staff: Staff[] | null, dutyOverrides: Record<string, DutyOverride> | null): Promise<void>
   getDraft(id: string): Promise<unknown | null>
   setDraft(id: string, draft: unknown | null): Promise<void>
   findSandboxByTarget(target: string): Promise<{ id: string } | undefined>

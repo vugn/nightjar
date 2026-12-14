@@ -3,6 +3,7 @@ import { Dispatcher } from '../../../../packages/core/dispatch.ts'
 import { Calls } from '../../../../packages/core/calls.ts'
 import { uid } from '../../../../packages/db/interface.ts'
 import { PgEventHub, PgStore } from '../../../../packages/db/pg.ts'
+import { createAuth, seedDemoUsers, type NightjarAuth } from '../../../../packages/core/auth.ts'
 import { simulate } from '../../../../packages/simulator/run.ts'
 import { scenarios, type Example } from '../../../../packages/simulator/scenarios.ts'
 
@@ -14,6 +15,7 @@ export type NightjarRuntime = {
   hub: PgEventHub
   desk: Dispatcher
   calls: Calls
+  auth: NightjarAuth
   samples: SampleMap
   randomSalt: string
   sseListeners: number
@@ -33,10 +35,12 @@ async function boot(): Promise<NightjarRuntime> {
     schema: process.env.NIGHTJAR_PG_SCHEMA || undefined,
   })
   await store.migrate()
+  await seedDemoUsers(store)
   const hub = new PgEventHub(dbUrl)
   await hub.start()
   const desk = new Dispatcher(store)
   const calls = new Calls(env, desk)
+  const auth = createAuth(env, store)
   const entries = await Promise.all(scenarios.map(async (key) => [key, await simulate(key)] as const))
   const samples = Object.fromEntries(entries) as SampleMap
   const runtime: NightjarRuntime = {
@@ -45,6 +49,7 @@ async function boot(): Promise<NightjarRuntime> {
     hub,
     desk,
     calls,
+    auth,
     samples,
     randomSalt: uid(),
     sseListeners: 0,

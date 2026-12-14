@@ -4,7 +4,7 @@ import { browserOn } from '../../../../../../packages/core/env.ts'
 import { browserToken, renewalKey, verifyTurnstile } from '../../../../../../packages/core/security.ts'
 import { uid } from '../../../../../../packages/db/interface.ts'
 import { Conflict } from '../../../../../../packages/dispatch/state.ts'
-import { enforceRateLimit, guardRequest, handleError, ipKey, requireScope } from '../../../lib/http.ts'
+import { enforceRateLimit, guardRequest, handleError, ipKey, requireAuth, requireScope } from '../../../lib/http.ts'
 import { getRuntime } from '../../../lib/runtime.ts'
 
 export const runtime = 'nodejs'
@@ -15,9 +15,10 @@ export async function POST(req: NextRequest) {
   const blocked = guardRequest(req, rt)
   if (blocked) return blocked
   try {
+    const user = await requireAuth(req, rt)
     const key = ipKey(req, rt)
     await enforceRateLimit(rt.store, 'api:' + key, 240)
-    const scope = await requireScope(req, rt.store)
+    const scope = await requireScope(req, rt.store, user.id)
     if (!browserOn(rt.env))
       return NextResponse.json({ error: 'Browser calling is offline.' }, { status: 503 })
     const { proof, tech } = z.strictObject({ proof: z.string(), tech: z.boolean() }).parse(await req.json())

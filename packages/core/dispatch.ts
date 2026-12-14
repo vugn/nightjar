@@ -211,7 +211,7 @@ export class Dispatcher {
         managerOnly,
         triage: decision,
         state: 'TRIAGED',
-        staff: roster.staff,
+        staff: sandbox.custom_staff?.length ? sandbox.custom_staff : roster.staff,
         ranking: [],
         attempts: [],
         pool: 'team',
@@ -304,6 +304,12 @@ export class Dispatcher {
     const now = this.store.clock()
     const tonight = shiftDay(now)
     const duty: Duties = {}
+    const sandbox = await this.store.scope(scope)
+    if (sandbox?.duty_overrides) {
+      for (const [id, override] of Object.entries(sandbox.duty_overrides)) {
+        if (override?.onShift !== undefined) duty[id] = { onShift: override.onShift }
+      }
+    }
     const others = (await this.store.tickets(scope)).filter((x) => x.id !== t.id)
     for (const item of [...others, t]) {
       for (const a of item.attempts) {

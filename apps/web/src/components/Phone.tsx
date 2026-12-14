@@ -318,5 +318,34 @@ export function usePhone(leg?: string) {
       </section>
     )
 
-  return { start, phase, close, error, bar }
+  const accept = () => line.current?.accept()
+  const reject = () => {
+    if (phase === 'ringing') line.current?.reject()
+  }
+  const disconnect = () => {
+    if (line.current) line.current.disconnect()
+    else close()
+  }
+  const toggleMute = () => {
+    line.current?.mute(!muted)
+    setMuted(!muted)
+  }
+  const sendDigits = (digit: string) => {
+    line.current?.sendDigits(digit)
+  }
+
+  return {
+    start,
+    phase,
+    leg,
+    muted,
+    close,
+    error,
+    bar,
+    accept,
+    reject,
+    disconnect,
+    toggleMute,
+    sendDigits,
+  }
 }

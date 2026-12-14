@@ -93,9 +93,81 @@ select {
   font-family: inherit;
 }
 
+a[href],
+button:not(:disabled),
+summary,
+select:not(:disabled),
+label[for],
+input[type="checkbox"]:not(:disabled),
+input[type="radio"]:not(:disabled) {
+  cursor: pointer;
+}
+
+button:disabled,
+select:disabled,
+input:disabled {
+  cursor: not-allowed;
+}
+
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+@keyframes nj-orb-breathe {
+  0%,
+  100% {
+    transform: scale(0.95);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+@keyframes nj-orb-ripple {
+  0% {
+    transform: scale(0.86);
+    opacity: 0.72;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+.nj-orb-ring {
+  opacity: 0.35;
+}
+
+.nj-orb--active .nj-orb-core {
+  animation: nj-orb-breathe 1.6s ease-in-out infinite;
+}
+
+.nj-orb--active .nj-orb-ring-1 {
+  animation: nj-orb-ripple 2s ease-out infinite;
+}
+
+.nj-orb--active .nj-orb-ring-2 {
+  animation: nj-orb-ripple 2s ease-out 0.65s infinite;
+}
+
+.nj-orb--ringing .nj-orb-ring-1 {
+  animation: nj-orb-ripple 1.35s ease-out infinite;
+}
+
+.nj-orb--ringing .nj-orb-ring-2 {
+  animation: nj-orb-ripple 1.35s ease-out 0.45s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .speaking .wave rect,
+  .nj-orb--active .nj-orb-core,
+  .nj-orb--active .nj-orb-ring-1,
+  .nj-orb--active .nj-orb-ring-2,
+  .nj-orb--ringing .nj-orb-ring-1,
+  .nj-orb--ringing .nj-orb-ring-2 {
+    animation: none;
+  }
 }
 
 .wave rect {
