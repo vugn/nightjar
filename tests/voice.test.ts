@@ -221,7 +221,7 @@ it('never dials a substituted number or a spoofable unknown caller', async () =>
   await send('/voice/inbound', { From: '+12025550198', target: allow })
   await digits('issue', '1')
   await digits('electric', '1')
-  expect((await digits('unit', '1')).body).toContain('Hangup')
+  expect((await digits('unit', '1')).body).toContain('/voice/hold/')
   await advance(20000)
   expect(create).not.toHaveBeenCalled()
 })
@@ -669,7 +669,7 @@ it('a linked unapproved caller remains unable to trigger any outbound request', 
   await send('/voice/pair', { Digits: code })
   await digits('issue', '1')
   await digits('electric', '1')
-  expect((await digits('unit', '1')).body).toContain('Hangup')
+  expect((await digits('unit', '1')).body).toContain('/voice/hold/')
   await advance(20000)
   expect(create).not.toHaveBeenCalled()
   expect((await session()).tickets[0]!.consent).toBe(false)
@@ -1169,4 +1169,21 @@ it('streams GPT-Live output transcript deltas instead of showing Nora replies ah
   )
   inject({ type: 'session.input_transcript.delta', delta: 'I smell gas in my kitchen.' })
   await vi.waitFor(async () => expect((await calls.read(inbound)).phase).toBe('done'), { timeout: 4000 })
+})
+
+it('keeps a caller it may not dial back on the line and reads the dispatch aloud', async () => {
+  const { send, advance, create } = await server()
+  const From = '+12025550199'
+  expect((await send('/voice/inbound', { From })).statusCode).toBe(200)
+  await send('/voice/ivr/issue/0', { From, Digits: '1' })
+  await send('/voice/ivr/electric/0', { From, Digits: '1' })
+  const held = (await send('/voice/ivr/unit/0', { From, Digits: '1' })).body
+  expect(held).toContain('Stay on the line')
+  expect(held).toContain('/voice/hold/')
+  expect(held).not.toContain('Hangup')
+  await advance(10_000)
+  const end = (await send('/voice/hold/0/1', { From })).body
+  expect(end).toMatch(/Alex didn’t answer.*Priya can’t take it.*Jordan accepted the job\. Estimated arrival in 35 minutes/s)
+  expect(end).toContain('Hangup')
+  expect(create).not.toHaveBeenCalled()
 })

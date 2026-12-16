@@ -10,6 +10,8 @@ import type { Facts } from '../triage/facts.ts'
 import { copy, type Copy } from '../scripts/index.ts'
 import { voiceOrigin } from './env.ts'
 import { goodbyeSpeech, sayOptions, speak, type SpeechCache } from './tts.ts'
+import { updateText } from './dispatch.ts'
+import type { Ticket } from '../dispatch/state.ts'
 
 export const voice = () => new twilio.twiml.VoiceResponse()
 export const english = sayOptions('en')
@@ -26,7 +28,30 @@ const safeExit = copy(
   'Esta es una demostración de mantenimiento. Si hay peligro inmediato, llame al 911 desde un lugar seguro.',
 )
 const logged = copy('Your demo report is logged.', 'He registrado su aviso de prueba.')
+const holdIntro = copy(
+  'Stay on the line. I’m calling the on-call team now.',
+  'No cuelgue. Estoy llamando al equipo de guardia.',
+)
 const switchLanguage = 'Para español, marque 8.'
+
+// Each offer in this round as spoken progress: who is being called, then how it ended.
+// Acceptance is left to updateText so the ETA is read exactly once.
+export function holdLines(t: Ticket) {
+  const es = t.language === 'es'
+  const lines: string[] = []
+  for (const a of t.attempts.filter((x) => x.round === t.round)) {
+    const name = a.staff.name.split(' ')[0]
+    lines.push(es ? 'Llamando a ' + name + '.' : 'Calling ' + name + '.')
+    if (['RINGING', 'OFFERED', 'ACCEPTED', 'SUPERSEDED'].includes(a.status)) continue
+    const declined = a.status === 'DECLINED' || a.status === 'OPT_OUT'
+    lines.push(
+      es
+        ? name + (declined ? ' no puede ir.' : ' no contestó.')
+        : name + (declined ? ' can’t take it.' : ' didn’t answer.'),
+    )
+  }
+  return lines
+}
 const keypadPrompts: Record<string, Copy> = {
   issue: copy(
     "I'm Nora, an AI assistant on the Harborview Lofts demo line. For an active leak, press 1. Gas odor, 2. Smoke or fire, 3. Carbon monoxide alarm, 4. Sparks or burning smell, 5. Routine appliance issue, 6. Immediate danger, 9.",
@@ -150,12 +175,44 @@ export class Inbound {
       // Deliver the last line (including every P0 script) from static TwiML, outside the model.
       // Returning <Say><Hangup> only starts playback. Keep the line busy until the carrier confirms completion.
       await this.calls.store.updateCallFinishing(c.sid)
+      const held = await this.calls.get(c.sid)
+      const t = held?.ticket ? await this.calls.store.ticket(held.scope, held.ticket) : undefined
+      // A caller we may not dial back stays on this call and hears the dispatch instead.
+      if (held && t?.channel === 'voice' && t.state === 'DISPATCHING' && !t.consent && !t.playTech)
+        return this.hold(held, 0, 0, state.reply + ' ' + holdIntro[t.language])
       return goodbyeSpeech(this.calls.env, state.reply, state.language, now, this.speech)
     }
     if (c.ended || now - c.started >= (limits.callSeconds - 10) * 1000)
       return goodbyeSpeech(this.calls.env, safeExit[state.language], state.language, now, this.speech)
     if (state.phase === 'consent' || state.phase === 'tech') return this.menu(c, state.phase)
     return this.connect(c, provider === 'gpt-live' && state.turns <= 22 ? 'relay' : 'ivr')
+  }
+
+  async hold(c: Call, seen: number, loop: number, prefix = ''): Promise<string> {
+    const { store, env } = this.calls
+    if (c.ended || !c.ticket) return goodbye()
+    const now = store.clock()
+    const t = await store.ticket(c.scope, c.ticket)
+    const es = t.language === 'es'
+    const events = holdLines(t)
+    const say = [prefix, ...events.slice(seen)].filter(Boolean)
+    const late = loop >= 30 || now - c.started >= (limits.callSeconds - 15) * 1000
+    if (t.state !== 'DISPATCHING' || late) {
+      say.push(
+        t.state === 'EN_ROUTE'
+          ? updateText(t, now)
+          : es
+            ? 'El gerente de guardia ya tiene su aviso.'
+            : 'The on-call manager has your report now.',
+        es ? 'Gracias por llamar. Adiós.' : 'Thanks for calling. Goodbye.',
+      )
+      return goodbyeSpeech(env, say.join(' '), t.language, now, this.speech)
+    }
+    const r = voice()
+    if (say.length) await speak(r, env, say.join(' '), t.language, now, this.speech)
+    r.pause({ length: 2 })
+    r.redirect({ method: 'POST' }, voiceOrigin(env) + '/voice/hold/' + events.length + '/' + (loop + 1))
+    return r.toString()
   }
 
   // The URL is single use, expires quickly, and must also match the signed setup's CallSid.

@@ -138,6 +138,14 @@ export function createVoiceApp({ env, store, provider, speech: customSpeech }: V
       ),
     )
 
+    routes.post<{ Body: Form; Params: { seen: string; loop: string } }>('/voice/hold/:seen/:loop', async (req) =>
+      forCall(req.url, req.body.CallSid!, async (c) =>
+        /^\d{1,2}$/.test(req.params.seen) && /^\d{1,2}$/.test(req.params.loop)
+          ? inbound.hold(c, Number(req.params.seen), Number(req.params.loop))
+          : goodbye(),
+      ),
+    )
+
     routes.post<{ Body: Form; Params: { page: string; retry: string } }>(
       '/voice/ivr/:page/:retry',
       async (req) =>
