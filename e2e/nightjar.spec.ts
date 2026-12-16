@@ -18,11 +18,11 @@ test('landing page launches straight into full-screen guided onboarding with zer
   await page.goto('/')
   await expect(
     page.getByRole('heading', {
-      name: /After-hours emergencies, handled before anyone wakes unnecessarily/i,
+      name: /Nora gets someone to show up/i,
     }),
   ).toBeVisible()
-  await expect(page.getByRole('link', { name: /Start interactive demo/i })).toBeVisible()
-  await expect(page.getByRole('link', { name: /Have a judge code\? Go to Live Call/i })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Watch it in 60 seconds/i })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Call Nora', exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: /sign in|sign up/i })).toHaveCount(0)
   await checkNoOverflow(page)
 
@@ -30,7 +30,7 @@ test('landing page launches straight into full-screen guided onboarding with zer
     await page.screenshot({ path: info.outputPath('landing.png'), fullPage: true })
   }
 
-  await page.getByRole('link', { name: /Start interactive demo/i }).click()
+  await page.getByRole('link', { name: /Watch it in 60 seconds/i }).click()
   await page.waitForURL('**/desk?start=1')
   await expect(page.getByText(/You’re Maya Lin in Unit 3B/i)).toBeVisible()
   await checkNoOverflow(page)
@@ -73,7 +73,7 @@ test('full-screen seamless onboarding tutorial from Resident to Technician to Ca
   await checkNoOverflow(page)
 
   // Seamless handoff into clean Live Twilio Voice / Judge Gate stage
-  await page.getByRole('button', { name: 'Continue to Live Twilio Call' }).click()
+  await page.getByRole('button', { name: 'Now try it live' }).click()
   await expect(page.getByText(/Twilio Voice offline/i)).toBeVisible()
   await checkNoOverflow(page)
 })
@@ -92,7 +92,7 @@ test('editable roster, inline ticket audit log, morning brief download, and sess
 
   await page.getByRole('link', { name: 'Ticket log' }).first().click()
   await expect(page.getByText('No tickets yet')).toBeVisible()
-  await page.getByRole('link', { name: 'Start interactive demo' }).click()
+  await page.getByRole('link', { name: 'Watch it in 60 seconds' }).click()
 
   await page.getByRole('button', { name: /Water is coming through my ceiling near the light/i }).click()
   await page.getByRole('button', { name: /Answer call on TECHNICIAN PHONE/ }).click({ timeout: 25_000 })
@@ -140,12 +140,13 @@ test('network recovery, theme toggle, mobile viewport overflow, and WCAG AA acce
 
   if (browserName === 'chromium') {
     await runAxeAudit(page)
-    await page.getByRole('button', { name: 'Switch to dark theme' }).click()
     await expect(page.locator('html')).toHaveClass(/dark/)
-    await page.waitForTimeout(200)
-    await runAxeAudit(page)
     await page.screenshot({ path: info.outputPath('desk-dark.png'), fullPage: true })
     await page.getByRole('button', { name: 'Switch to light theme' }).click()
+    await expect(page.locator('html')).not.toHaveClass(/dark/)
+    await page.waitForTimeout(200)
+    await runAxeAudit(page)
+    await page.getByRole('button', { name: 'Switch to dark theme' }).click()
 
     await page.goto('/desk?stage=live')
     await runAxeAudit(page)

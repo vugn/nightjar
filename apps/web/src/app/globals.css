@@ -221,3 +221,45 @@ dialog.nj-dialog {
 dialog.nj-dialog::backdrop {
   background: rgba(10, 12, 16, 0.55);
 }
+
+/* Stage: one quiet glow behind the phone, so the call is the only thing on screen. */
+.nj-stage {
+  background:
+    radial-gradient(60rem 36rem at 50% 38%, var(--stage-glow), transparent 70%),
+    var(--canvas);
+}
+
+:root {
+  --stage-glow: rgba(180, 83, 9, 0.07);
+}
+
+.dark {
+  --stage-glow: rgba(245, 158, 11, 0.09);
+}
+
+.nj-stage > header {
+  background: color-mix(in srgb, var(--canvas) 78%, transparent);
+  backdrop-filter: blur(10px);
+  border-color: transparent;
+}
+
+@keyframes nj-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.nj-enter {
+  animation: nj-enter 0.35s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nj-enter {
+    animation: none;
+  }
+}

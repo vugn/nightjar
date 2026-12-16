@@ -60,7 +60,7 @@ export function GuideView({ meta }: { meta: GuideMeta }) {
         href="/desk?start=1"
         className="inline-flex h-10 w-fit items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-ink)] no-underline hover:bg-[var(--accent-hover)]"
       >
-        <span>Start interactive demo</span>
+        <span>Watch it in 60 seconds</span>
         <ArrowRight size={14} aria-hidden="true" />
       </Link>
 

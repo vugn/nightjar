@@ -221,12 +221,12 @@ test('browser resident → Agent Connect → private offer → confirmed ETA →
     await page.getByLabel('Judge access code').fill('TEST-JUDGE-42')
     await press('Unlock Live Call')
     await expect(page.getByRole('alert').filter({ hasText: 'Verification unavailable' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Call Nora Live' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Call from this browser' })).toBeDisabled()
     await page.screenshot({ path: info.outputPath('voice-verification.png') })
     await press('Retry verification')
-    await expect(page.getByRole('button', { name: 'Call Nora Live' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Call from this browser' })).toBeEnabled()
     await page.getByRole('checkbox', { name: /Be the technician/ }).check()
-    await press('Call Nora Live')
+    await press('Call from this browser')
     await expect(page.locator('body')).toHaveAttribute('data-role', 'report')
 
     const from = (

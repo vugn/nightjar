@@ -123,6 +123,7 @@ test('a signed keypad call follows its private browser across HTTPS', async ({ p
     const button = (name: RegExp) => page.getByRole('button', { name })
     await expect(page.getByRole('link', { name: env.TWILIO_PHONE_NUMBER })).toBeVisible()
     const pin = async () => {
+      if (!(await button(/Follow a phone call/).isVisible())) await page.getByText(/More: follow a phone call/).click()
       await button(/Follow a phone call/).click()
       const code = await page.locator('.phonecode strong').innerText()
       expect(code).toMatch(/^\d{4} \d{4}$/)
@@ -143,6 +144,7 @@ test('a signed keypad call follows its private browser across HTTPS', async ({ p
     const outsider = await stranger.newPage()
     await outsider.goto(env.PUBLIC_URL + '/tickets')
     await expect(outsider.getByText('No tickets yet')).toBeVisible()
+    if (!(await page.getByLabel('Call as').isVisible())) await page.getByText(/More: follow a phone call/).click()
     await page.getByLabel('Call as').selectOption('manager')
     const second = await pin()
     await call('/voice/inbound', '', '2')

@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { KeyRound, Lock, Moon, Phone, Play, Sun } from 'lucide-react'
+import { KeyRound, Lock, Phone, Play } from 'lucide-react'
 import { active } from '../../../../packages/dispatch/state.ts'
 import type { Role } from '../../../../packages/core/calls.ts'
 import { describeIssue } from '../../../../packages/triage/facts.ts'
@@ -12,6 +12,7 @@ import { LiveTranscriptPanel, type TranscriptEntry, type TranscriptLeg } from '.
 import { PhoneDevice, type PhoneAlert } from './PhoneDevice.tsx'
 import { Verification } from './Phone.tsx'
 import type { OrbState } from './LiveVoiceOrb.tsx'
+import { StageHeader, iconButton, textButton } from './StageHeader.tsx'
 
 export function LiveCallStage({ onReplayDemo }: { onReplayDemo: () => void }) {
   const { session, theme, toggleTheme, busy, phone, unlockJudge, lockJudge } = useDesk()
@@ -288,12 +289,6 @@ export function LiveCallStage({ onReplayDemo }: { onReplayDemo: () => void }) {
 
   const dialerBlock = config.phone ? (
     <div className="space-y-2 text-left">
-      <p className="m-0 text-xs text-[var(--ink-muted)]">
-        Call US line{' '}
-        <a className="num font-semibold text-[var(--accent)] underline" href={'tel:' + config.phone}>
-          {config.phone}
-        </a>
-      </p>
       <div className="space-y-2">
         <label htmlFor="pair-role-select" className="block text-xs font-medium text-[var(--ink)]">
           Call as
@@ -337,76 +332,29 @@ export function LiveCallStage({ onReplayDemo }: { onReplayDemo: () => void }) {
   ) : null
 
   return (
-    <div className="flex min-h-dvh flex-col bg-[var(--canvas)] text-[var(--ink)]">
-      <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]">
-        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <Link
-              href="/"
-              className="flex shrink-0 items-center gap-2 text-base font-bold tracking-tight text-[var(--ink)] no-underline"
-            >
-              <svg
-                className="h-6 w-7 text-[var(--accent)]"
-                viewBox="0 0 60 50"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <path d="M0 31 26 22 12 4Q30 8 36 13L43 20Q49 16 54 22L60 24 53 25Q45 39 12 46L29 32 19 30Z" />
-              </svg>
-              <span>Nightjar</span>
-            </Link>
-            <span className="hidden rounded border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ink)] sm:inline-block">
-              {hasTwilio ? 'Twilio Live' : 'Demo Offline'}
-            </span>
-          </div>
+    <div className="nj-stage flex min-h-dvh flex-col text-[var(--ink)]">
+      <StageHeader theme={theme} toggleTheme={toggleTheme}>
+        <button type="button" onClick={onReplayDemo} className={textButton}>
+          <Play size={12} aria-hidden="true" />
+          <span>Walkthrough</span>
+        </button>
+        <Link href="/tickets" className={textButton}>
+          Records
+        </Link>
+        {config.judgeGate && session.judgeUnlocked && (
+          <button
+            type="button"
+            onClick={() => void lockJudge()}
+            aria-label="Lock judge access"
+            title="Lock judge access"
+            className={iconButton}
+          >
+            <Lock size={13} aria-hidden="true" />
+          </button>
+        )}
+      </StageHeader>
 
-          <nav aria-label="Live controls" className="flex shrink-0 items-center gap-1.5 sm:gap-3">
-            <button
-              type="button"
-              onClick={onReplayDemo}
-              className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)] sm:h-9"
-            >
-              <Play size={12} aria-hidden="true" />
-              <span>Demo</span>
-            </button>
-            <Link
-              href="/tickets"
-              className="inline-flex h-8 items-center rounded-md px-2 text-xs font-medium text-[var(--ink-muted)] no-underline hover:bg-[var(--surface-hover)] hover:text-[var(--ink)] sm:h-9"
-            >
-              Records
-            </Link>
-            <Link
-              href="/roster"
-              className="hidden h-9 items-center rounded-md px-2 text-xs font-medium text-[var(--ink-muted)] no-underline hover:bg-[var(--surface-hover)] hover:text-[var(--ink)] sm:inline-flex"
-            >
-              Roster
-            </Link>
-            {config.judgeGate && session.judgeUnlocked && (
-              <button
-                type="button"
-                onClick={() => void lockJudge()}
-                aria-label="Lock judge access"
-                title="Lock judge access"
-                className="inline-flex h-8 items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink)] sm:h-9"
-              >
-                <Lock size={12} aria-hidden="true" />
-                <span className="hidden sm:inline">Lock</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              aria-pressed={theme === 'dark'}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)] sm:h-9 sm:w-9"
-            >
-              {theme === 'dark' ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
-            </button>
-          </nav>
-        </div>
-      </header>
-
-      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-center gap-4 px-4 py-6">
+      <main className="nj-enter mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-center gap-4 px-4 pb-8">
         {judgeLocked ? (
           <section className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-sm">
             <div className="mb-4 flex items-center gap-2 text-[var(--accent)]">
@@ -505,6 +453,19 @@ export function LiveCallStage({ onReplayDemo }: { onReplayDemo: () => void }) {
                         </button>
                       )}
 
+                      {config.phone && !data.linked && (
+                        <a
+                          href={'tel:' + config.phone}
+                          aria-label={'Call Nora from any phone: ' + config.phone}
+                          className="block rounded-2xl bg-[var(--accent)] px-4 py-3 text-center text-[var(--accent-ink)] no-underline hover:bg-[var(--accent-hover)]"
+                        >
+                          <span className="block text-[11px] font-semibold opacity-80">Call Nora from any phone</span>
+                          <span className="num block text-lg font-bold tracking-wide">
+                            {config.phone.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '+1 ($1) $2-$3')}
+                          </span>
+                        </a>
+                      )}
+
                       {config.browser && config.siteKey && !data.linked && !pairCode && (
                         <div className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface-subtle)] p-2.5 text-left">
                           {dialRole === 'report' &&
@@ -516,7 +477,7 @@ export function LiveCallStage({ onReplayDemo }: { onReplayDemo: () => void }) {
                                   onChange={(e) => setAsTech(e.target.checked)}
                                   className="mt-0.5 h-3.5 w-3.5 accent-[var(--accent)]"
                                 />
-                                <span>Be the technician (receive Jordan’s AI job offer in this browser)</span>
+                                <span>Be the technician too: Jordan’s job offer rings in this tab</span>
                               </label>
                             ) : (
                               <p className="m-0 text-xs text-[var(--ink-muted)]">Demo callbacks are paused.</p>
@@ -526,27 +487,27 @@ export function LiveCallStage({ onReplayDemo }: { onReplayDemo: () => void }) {
                             type="button"
                             disabled={!proof || busy}
                             onClick={() => void phone.start(proof, asTech && config.callbacks && dialRole === 'report', dialRole)}
-                            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] disabled:opacity-50"
+                            className={
+                              'inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl px-4 text-xs font-semibold disabled:opacity-50 ' +
+                              (config.phone
+                                ? 'border border-[var(--border-strong)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface-hover)]'
+                                : 'bg-[var(--accent)] text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]')
+                            }
                           >
                             <Phone size={14} aria-hidden="true" />
-                            <span>Call Nora Live</span>
+                            <span>Call from this browser</span>
                           </button>
                         </div>
                       )}
 
-                      {dialerBlock &&
-                        (config.browser ? (
-                          <details className="rounded-2xl border border-[var(--border)] bg-[var(--surface-subtle)] p-2.5 text-left">
-                            <summary className="cursor-pointer text-xs font-semibold text-[var(--ink)]">
-                              Dial from your phone instead
-                            </summary>
-                            <div className="mt-2.5">{dialerBlock}</div>
-                          </details>
-                        ) : (
-                          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-subtle)] p-2.5">
-                            {dialerBlock}
-                          </div>
-                        ))}
+                      {dialerBlock && (
+                        <details className="rounded-2xl border border-[var(--border)] bg-[var(--surface-subtle)] p-2.5 text-left">
+                          <summary className="cursor-pointer text-xs font-semibold text-[var(--ink)]">
+                            More: follow a phone call here, other roles
+                          </summary>
+                          <div className="mt-2.5">{dialerBlock}</div>
+                        </details>
+                      )}
                     </div>
                   ) : undefined
                 }

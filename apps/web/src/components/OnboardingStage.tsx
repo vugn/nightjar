@@ -2,13 +2,14 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowRight, Check, Moon, RotateCcw, Sun, Volume2, VolumeX } from 'lucide-react'
+import { ArrowRight, RotateCcw, Volume2, VolumeX } from 'lucide-react'
 import { active } from '../../../../packages/dispatch/state.ts'
 import { request } from '../lib/client-api.ts'
 import { useDesk } from './DeskProvider.tsx'
 import { LiveTranscriptPanel, type TranscriptEntry, type TranscriptLeg } from './LiveTranscriptPanel.tsx'
 import { PhoneDevice, type PhoneAlert } from './PhoneDevice.tsx'
 import type { OrbState } from './LiveVoiceOrb.tsx'
+import { StageHeader, iconButton, textButton } from './StageHeader.tsx'
 
 type Beat =
   | 'resident-prompt'
@@ -417,7 +418,7 @@ export function OnboardingStage({
   else if (beat === 'tech-eta') instruction = 'Step 2 of 3 — Dial 2 7 # on the keypad (or tap Use 27 min ETA).'
   else if (beat === 'tech-confirmed') instruction = 'Nora is calling Resident Maya back with Jordan’s confirmed ETA...'
   else if (beat === 'callback-ringing') instruction = 'Step 3 of 3 — Nora is calling Maya back. Tap Answer.'
-  else if (beat === 'done') instruction = 'Demo complete. Ready for your own live voice or phone test.'
+  else if (beat === 'done') instruction = 'That’s the whole night shift. Now call Nora yourself.'
 
   let ownerLabel = 'RESIDENT PHONE · MAYA LIN · UNIT 3B'
   let subLabel = 'Harborview Lofts Night Line'
@@ -517,100 +518,35 @@ export function OnboardingStage({
   }
 
   return (
-    <div className="flex min-h-dvh flex-col bg-[var(--canvas)] text-[var(--ink)]">
-      <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]">
-        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <Link
-              href="/"
-              className="flex shrink-0 items-center gap-2 text-base font-bold tracking-tight text-[var(--ink)] no-underline"
-            >
-              <svg
-                className="h-6 w-7 text-[var(--accent)]"
-                viewBox="0 0 60 50"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <path d="M0 31 26 22 12 4Q30 8 36 13L43 20Q49 16 54 22L60 24 53 25Q45 39 12 46L29 32 19 30Z" />
-              </svg>
-              <span>Nightjar</span>
-            </Link>
-
-            <span className="num text-xs font-semibold text-[var(--ink-muted)] sm:hidden">
-              Step {stepIndex}/3
-            </span>
-
-            <ol aria-label="Tutorial progress" className="m-0 hidden list-none items-center gap-1.5 p-0 text-xs sm:flex">
-              {[
-                [1, '1. Resident'],
-                [2, '2. Technician'],
-                [3, '3. Callback'],
-              ].map(([n, text]) => {
-                const num = Number(n)
-                const activeStep = stepIndex === num
-                const doneStep = stepIndex > num || beat === 'done'
-                return (
-                  <li
-                    key={text}
-                    className={
-                      'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-medium ' +
-                      (activeStep
-                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                        : doneStep
-                          ? 'border-[var(--emerald-border)] bg-[var(--emerald-soft)] text-[var(--emerald)]'
-                          : 'border-[var(--border)] text-[var(--ink-muted)]')
-                    }
-                  >
-                    {doneStep && !activeStep && <Check size={11} aria-hidden="true" />}
-                    <span>{text}</span>
-                  </li>
-                )
-              })}
-            </ol>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                if (soundOn) clearTimersAndAudio(true)
-                setSoundOn((s) => !s)
-              }}
-              aria-label="Toggle demo audio"
-              aria-pressed={soundOn}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)] sm:h-9 sm:w-9"
-            >
-              {soundOn ? <Volume2 size={15} aria-hidden="true" /> : <VolumeX size={15} aria-hidden="true" />}
-            </button>
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              aria-pressed={theme === 'dark'}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)] sm:h-9 sm:w-9"
-            >
-              {theme === 'dark' ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                stopPlayback()
-                onComplete()
-              }}
-              className="inline-flex h-8 items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-hover)] sm:h-9 sm:px-3"
-            >
-              <span>Skip to live</span>
-              <ArrowRight size={13} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center gap-4 px-4 py-6">
-        <p
-          role="status"
-          className="m-0 max-w-lg rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-4 py-1.5 text-center text-xs font-semibold text-[var(--ink)]"
+    <div className="nj-stage flex min-h-dvh flex-col text-[var(--ink)]">
+      <StageHeader theme={theme} toggleTheme={toggleTheme}>
+        <button
+          type="button"
+          onClick={() => {
+            if (soundOn) clearTimersAndAudio(true)
+            setSoundOn((s) => !s)
+          }}
+          aria-label="Toggle demo audio"
+          aria-pressed={soundOn}
+          className={iconButton}
         >
+          {soundOn ? <Volume2 size={15} aria-hidden="true" /> : <VolumeX size={15} aria-hidden="true" />}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            stopPlayback()
+            onComplete()
+          }}
+          className={textButton}
+        >
+          <span>Skip to live</span>
+          <ArrowRight size={13} aria-hidden="true" />
+        </button>
+      </StageHeader>
+
+      <main className="nj-enter mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center gap-5 px-4 pb-8">
+        <p role="status" className="m-0 max-w-lg text-center text-sm font-medium text-[var(--ink)]">
           {instruction}
         </p>
 
@@ -654,7 +590,7 @@ export function OnboardingStage({
                     }}
                     className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
                   >
-                    <span>Continue to Live Twilio Call</span>
+                    <span>Now try it live</span>
                     <ArrowRight size={14} aria-hidden="true" />
                   </button>
                   <div className="flex items-center justify-between px-1 text-[11px]">
