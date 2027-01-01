@@ -5,7 +5,7 @@ import { createServer } from 'node:net'
 import { resolve } from 'node:path'
 import { mock } from 'node:test'
 import { pathToFileURL } from 'node:url'
-import { test, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
 import twilio from 'twilio'
 import { GPTLiveProvider } from 'twilio-agent-connect'
 import type { WebSocket } from 'ws'
@@ -15,6 +15,7 @@ import { environment } from '../packages/core/env.ts'
 import type { Carrier } from '../packages/core/outbound.ts'
 import { PgStore } from '../packages/db/pg.ts'
 import { localTLS } from './tls.ts'
+import { test } from './quiet.ts'
 
 const dbUrl =
   process.env.TEST_DATABASE_URL ||

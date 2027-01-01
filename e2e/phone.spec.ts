@@ -1,13 +1,14 @@
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:net'
-import { test, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
 import twilio from 'twilio'
 import { createVoiceApp } from '../apps/voice/src/app.ts'
 import { createWorker } from '../apps/worker/src/worker.ts'
 import { environment } from '../packages/core/env.ts'
 import { PgStore } from '../packages/db/pg.ts'
 import { localTLS } from './tls.ts'
+import { test } from './quiet.ts'
 
 const dbUrl =
   process.env.TEST_DATABASE_URL ||
