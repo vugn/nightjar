@@ -111,6 +111,11 @@ async function main() {
               timeout: 8000,
             })
             const application = await client.applications(e.TWILIO_TWIML_APP_SID).fetch()
+            // Without it a browser call never ends server-side and the technician dial waits until the offer expires.
+            check(
+              'TwiML App POST status callback',
+              application.statusCallback === vOrigin + '/voice/status' && application.statusCallbackMethod === 'POST',
+            )
             return application.voiceUrl === url && application.voiceMethod === 'POST'
           }),
         ]

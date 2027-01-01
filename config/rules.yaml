@@ -6,7 +6,7 @@ thresholds:
   followUps: 2
   mergeMinutes: 90
   ringSeconds: 25
-  decisionSeconds: 45
+  decisionSeconds: 90
   callSeconds: 360
   maxDispatchMinutes: 12
   arrivalBufferMinutes: 15

@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { limits } from '../packages/triage/index.ts'
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest'
 import { NextRequest } from 'next/server'
 import { environment } from '../packages/core/env.ts'
@@ -494,7 +495,7 @@ it('uses the persisted offer deadline even when a late response beats the worker
     }
     const a = active(await s.ticket(scope, id))!
     expect(a.status).toBe('OFFERED')
-    expect(a.deadline).toBe(now + 45000)
+    expect(a.deadline).toBe(now + limits.decisionSeconds * 1000)
     now = a.deadline!
     const res = await postCommand(cookie, { kind: 'respond', id, token: a.id, accept: true, eta: 20 })
     expect(res.status).toBe(409)
