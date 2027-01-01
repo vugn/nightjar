@@ -215,6 +215,16 @@ export function answer(text: string) {
   if (/\b(but|except|unless|pero|excepto|siempre que)\b/.test(s)) return
   return yes.test(s) ? true : undefined
 }
+const bareWords = new Set(
+  'yes yep yeah sure correct right ok okay no nope not please thanks thank you thats its it is that the im am live in unit apartment apt number one two three bee see si claro correcto gracias por favor es el en apartamento uno dos tres'.split(
+    ' ',
+  ),
+)
+// Nothing but a yes, a no or a unit. Anything longer may describe a hazard this parser cannot see.
+export const bareReply = (text: string) =>
+  fold(text)
+    .split(/[^a-z0-9]+/)
+    .every((w) => bareWords.has(w) || /^[1-9]?[a-z]?$/.test(w))
 // Only unambiguous, affirmative phrases count in the simulator. Phone permissions use TwiML keypad input.
 function permission(text: string) {
   const response = answer(text)
@@ -232,8 +242,9 @@ function permission(text: string) {
 // Only extend a denial through a list of nouns. In "No fire, smoke is pouring in"
 // the second clause reports a hazard. It must survive even if the model misses it.
 const signal =
-  /(?:gas(?: smell)?|smoke|fire|flames|sparks?|burning smell|injuries|one (?:is |was )?(?:hurt|injured)|humo|fuego|incendio|chispas?|olor a (?:quemado|gas))\b/
-const denial = /\b(?:no(?: hay)?|without|dont|do not|sin) (?:smell |see |veo |huelo |any |sign of )?/
+  /(?:gas(?: smell)?|smoke|fire|flames|sparks?|(?:anything )?(?:sparking|burn(?:ing|t)(?: smell| odor| scent)?)|injuries|one (?:is |was )?(?:hurt|injured)|humo|fuego|incendio|chispas?|quemad[oa]|olor a (?:quemad[oa]|gas))\b/
+const denial =
+  /\b(?:no(?: hay)?|without|dont|do not|sin) (?:(?:smell(?: of)?|see|or|veo|huel[eo](?: a)?|any|signs? of) )*/
 const separator = /(?:,\s*(?:(?:or|and|nor|ni|o|y) )?|\s+(?:or|and|nor|ni|o|y) )/
 const listEnd = /(?=\s*(?:[,.!?;]|$|(?:or|and|nor|ni|o|y)\b))/
 const deniedSignals = new RegExp(
@@ -241,20 +252,24 @@ const deniedSignals = new RegExp(
   'g',
 )
 
+const unhurt =
+  /\b(?:nobodys?|no one|none of us|not|isnt|arent|wasnt|didnt|nadie|no) (?:(?:is|are|was|were|got|get|esta|estoy|hay|resulto) )?(?:hurt|injured|bleeding|herid[oa]s?)\b/g
+
 // A conservative offline parser also checks the original Relay transcript for danger before any model request.
 export function extract(text: string, state: Intake): Patch {
   const s = fold(text)
   const f: Facts = {}
   const es =
-    /\b(agua|techo|fuga|cocina|lavavajillas|huele|huelo|incendio|fuego|humo|ayuda|piso|enchufe|espanol|apartamento|gotea|inundando|dentro|luz|calefaccion|si|gracias|monoxido|herido|herida|intruso|vecino|alarma|olor|chispas|respira)\b/.test(
+    /\b(agua|techo|fuga|cocina|lavavajillas|huele|huelo|incendio|fuego|humo|ayuda|piso|enchufe|espanol|apartamento|gotea|inundando|dentro|luz|calefaccion|si|gracias|monoxido|herido|herida|intruso|vecino|alarma|olor|chispas|respira\w*|inconsciente|sangrando|desmay\w+|electrocut[oa]\w*|descarga|ladron(?:es)?)\b/.test(
       s,
     )
   const response = answer(s)
   const positive = s
     .replace(/\b(?:smoke detector chirp(?:s|ing|ed)?|fire drill)\b/g, ' ')
     .replace(deniedSignals, ' ')
+    .replace(unhurt, ' ')
   if (
-    /\b(gas (leak|smell|odor)|(?:smell|smells|odor|stink|reeks?|scent).*\bgas\b|leaking gas|rotten eggs?|huelo gas|huele a gas|olor a gas|fuga de gas|gas is leaking)\b/.test(
+    /\b(gas (leak|smell|odor)|(?:smell|smells|odor|stink|reeks?|scent).*\bgas\b|leaking gas|rotten eggs?|huelo gas|huel[eo] a gas|olor a gas|fuga de gas|gas is leaking)\b/.test(
       positive,
     ) ||
     /^(gas|natural gas)[.!]?$/.test(s)
@@ -268,13 +283,25 @@ export function extract(text: string, state: Intake): Patch {
     f.co_alarm_sounding = true
     f.category ??= 'co_alarm'
   }
-  if (/\b(sparks?|sparking|burning smell|smell.*burning|chispas?|(?:olor|huele) a quemado)\b/.test(positive))
+  if (
+    /\b(sparks?|sparking|burn(?:ing|t) (?:smell|odor|scent)|smell.*burn(?:ing|t)|something(?:s| is) burning|chispas?|(?:olor|huel[eo]) a quemad[oa])\b/.test(
+      positive,
+    )
+  )
     f.sparks_or_burning_smell = true
   else if (/\b(no sparks|no hay chispas|no burning smell|without sparks)\b/.test(s))
     f.sparks_or_burning_smell = false
-  if (/\b(injured|bleeding|unconscious|hurt|cant breathe|herido|herida|no respira)\b/.test(positive))
+  if (
+    /\b(injured|bleeding|unconscious|passed out|hurt|electrocut\w+|electric(?:al)? shock|(?:not|isnt|arent|stopped|barely|hardly|trouble|difficulty) breathing|(?:cant|cannot|can not|couldnt|barely|hardly|hard to|struggling to) breathe|herid[oa]s?|inconsciente|sangrando|desmay\w+|descarga electrica|(?:no (?:pued[eo] |esta )?|dejo de )respira\w*)\b/.test(
+      positive,
+    )
+  )
     f.injury = true
-  if (/\b(intruder|breaking in|immediate danger|intruso|peligro inmediato)\b/.test(positive))
+  if (
+    /\b(intruder|burglar|breaking in(?:to)?|(?:trying|tried) to break in(?:to)?|(?:someone|somebody) (?:just |has )?bro(?:ke|ken) in(?:to)?|immediate danger|intrus[oa]|ladron(?:es)?|peligro inmediato)\b/.test(
+      positive,
+    )
+  )
     f.immediate_danger = true
 
   const water =
@@ -349,6 +376,9 @@ export function extract(text: string, state: Intake): Patch {
     .replace(/\b(three|tres)\b/g, '3')
     .replace(/\bbee\b/g, 'b')
     .replace(/\bsee\b/g, 'c')
+    // Not units: "2 a.m.", "the one I told you about", "one a while ago", "de dos a tres horas".
+    .replace(/\b\d{1,2}(?::\d{2})?\s*[ap]\.?\s*m\b/g, ' ')
+    .replace(/\b[1-9]\s+(?:[eiouy]\b|a (?=\d|(?:while|few|second|minute|hour|day|week|month|night|la|las|los)\b))/g, ' ')
   const unit = normalized.match(/\b([1-9])\s*[- ]?([a-z])\b/i)
   const name = extractName(text, state.phase === 'name')
   return {

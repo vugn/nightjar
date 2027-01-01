@@ -2,7 +2,7 @@ import twilio from 'twilio'
 import type { RawData, WebSocket } from 'ws'
 import { uid } from '../db/interface.ts'
 import { appendTranscriptLine, type Calls, type Call } from './calls.ts'
-import { answer, extract, greeting, type Intake } from './intake.ts'
+import { answer, bareReply, extract, greeting, type Intake } from './intake.ts'
 import { limits, triage } from '../triage/index.ts'
 import { classify, liveChannel } from './models.ts'
 import { paused, type Form } from './security.ts'
@@ -339,16 +339,17 @@ export class Inbound {
       const state = await this.calls.read(c.sid)
       const local = extract(text, state)
       const safety = triage(local.facts).severity === 'P0'
-      const simple =
+      const understood =
         answer(text) != null || local.unit || (local.facts.category && local.facts.category !== 'other')
       let patch: Awaited<ReturnType<typeof classify>> | undefined
-      if (!safety && !simple && f.type === 'prompt') {
+      if (!safety && !bareReply(text) && f.type === 'prompt') {
         try {
           patch = await classify(env, text, state, ctrl.signal)
           errors = 0
         } catch {
           if (ctrl.signal.aborted) return
-          if (++errors >= 2) {
+          // In a model outage, stay on the line while the local parser still follows the caller.
+          if (!understood && ++errors >= 2) {
             ws.close()
             return
           }

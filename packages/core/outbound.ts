@@ -26,27 +26,32 @@ export function carrier(e: Env): Carrier {
   }
 }
 
-// Keypad digits or speech such as "27", "about 25 minutes" or "I'll be there in twenty five".
+const ones =
+  'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(
+    ' ',
+  )
+const tens = 'zero ten twenty thirty forty fifty sixty seventy eighty ninety'.split(' ')
+
+// Keypad digits or speech such as "27", "about 25 minutes", "twenty five" or "an hour and a half".
 export function minutes(text: string) {
-  const digits = /\b(\d{1,3})\b/.exec(text)
-  if (digits) return parseInt(digits[1]!, 10)
-  if (/half (an? )?hour/i.test(text)) return 30
-  if (/\b(an|one) hour\b/i.test(text)) return 60
-  const words =
-    'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(
-      ' ',
-    )
-  const tens = 'zero ten twenty thirty forty fifty sixty seventy eighty ninety'.split(' ')
-  const tokens = text.toLowerCase().split(/[^a-z]+/)
-  for (let i = 0; i < tokens.length; i++) {
-    const b = tens.indexOf(tokens[i]!)
-    if (b >= 2) {
-      const c = words.indexOf(tokens[i + 1] ?? '')
-      return b * 10 + (c > 0 && c < 10 ? c : 0)
-    }
-    const a = words.indexOf(tokens[i]!)
-    if (a > 0) return a
-  }
+  const s = text
+    .toLowerCase()
+    .replace(/[a-z]+/g, (word) => {
+      const one = ones.indexOf(word)
+      const ten = tens.indexOf(word)
+      return one >= 0 ? String(one) : ten >= 0 ? String(ten * 10) : word
+    })
+    .replace(/\b([2-9])0[ -]([1-9])\b/g, '$1$2')
+    .replace(/\b(?:(?:1|a) )?hundred(?: and)?(?: (\d+))?/, (_, rest) => String(100 + Number(rest ?? 0)))
+    .replace(/ and a half hours?/, ' hours 30')
+    .replace(/\bhalf (?:an? )?hour/, '30 minutes')
+    .replace(/\bquarter (?:of )?an hour/, '15 minutes')
+    .replace(/(?<!\d[ -]?)\b(?:an? )?hour\b/, '1 hour')
+    .replace(/ and a half\b/, ' 30')
+  const hours = /(\d+(?:\.\d+)?)[ -]?(?:hours?|hrs?)\b(?:,? (?:and )?(\d+)\b(?! ?h))?/.exec(s)
+  if (hours) return Math.round(Number(hours[1]) * 60) + Number(hours[2] ?? 0)
+  const plain = /\b(\d{1,3})\b/.exec(s)
+  return plain ? Number(plain[1]) : undefined
 }
 
 const outcome: Record<string, Outcome> = {
@@ -308,6 +313,8 @@ export class Outbound {
         return endSpeech('Thanks. I’ll move on to the next person.')
       }
       await s.updateCallDataAndTicket(c.sid, 'accepted', c.ticket)
+      // The job is taken, so the offer clock stops. Ending the call records the acceptance even without an ETA.
+      await s.deleteTicketJobs(t.id, ['timeout'])
       await logTurn(techName, user === '1' ? 'Accepted job (pressed 1).' : user)
       const prompt = 'How many minutes until you arrive? Say a number, or type it and press pound.'
       await logTurn('Nora · Dispatch', prompt)
