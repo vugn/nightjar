@@ -82,7 +82,7 @@ export class Calls {
       } else {
         if (form.To !== e.TWILIO_PHONE_NUMBER || from.startsWith('client:')) return
         const hash = digest(e.TWILIO_AUTH_TOKEN, from)
-        if (!(await s.quota('caller:' + hash, 3))) return
+        if (!(await s.quota('caller:' + hash, 10))) return
         const trusted =
           e.PSTN_TEST_NUMBERS.includes(from) &&
           ['US', 'CA'].includes(form.FromCountry ?? form.CallerCountry ?? '')
