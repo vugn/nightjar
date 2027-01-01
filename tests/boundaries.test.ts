@@ -3,7 +3,7 @@ import { limits } from '../packages/triage/index.ts'
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest'
 import { NextRequest } from 'next/server'
 import { environment } from '../packages/core/env.ts'
-import { initial, turn } from '../packages/core/intake.ts'
+import { bareReply, extract, initial, turn } from '../packages/core/intake.ts'
 import { snapshot } from '../packages/core/snapshot.ts'
 import { day, uid } from '../packages/db/interface.ts'
 import { PgEventHub } from '../packages/db/pg.ts'
@@ -91,6 +91,53 @@ it('keeps an explicit electrical warning over a negative reply and a negative mo
     consent: false,
     tech: false,
   })
+})
+
+it('catches a spoken emergency without mistaking a denial for one', () => {
+  const ends = (text: string, state = initial()) =>
+    turn(state, text, { callback: true, technician: true }).phase === 'done'
+  for (const text of [
+    'He is not breathing.',
+    'My husband was electrocuted.',
+    'There is a burning odor in the kitchen.',
+    'Someone is trying to break into my apartment.',
+    'No puede respirar.',
+    'Está inconsciente.',
+    'Not hurt but unconscious',
+    'I don’t see anything smoke is everywhere',
+    'No a fire is in the kitchen',
+  ])
+    expect(ends(text), text).toBe(true)
+  for (const text of [
+    'Nobody is hurt, water is leaking.',
+    'No one got hurt, just a leak.',
+    'Nadie está herido, hay una fuga de agua.',
+    'I don’t smell any gas.',
+    'The key broke in the lock.',
+  ])
+    expect(ends(text), text).toBe(false)
+  const outage = turn(initial(), 'No power in my unit.', { callback: true, technician: true })
+  expect(outage.asked).toBe('sparks_or_burning_smell')
+  for (const text of ['No, I don’t see any sparks', 'No, I don’t smell anything burning', 'No sparks'])
+    expect(ends(text, outage), text).toBe(false)
+})
+
+it('reads a spoken unit but not a time or an ordinary word', () => {
+  for (const [text, unit] of [
+    ['It’s 2 a.m. and water is coming into 3B', '3B'],
+    ['three bee', '3B'],
+    ['unit one A please', '1A'],
+    ['3-c', '3C'],
+    ['It’s 2 a.m. and my sink is leaking', undefined],
+    ['yes, that is the one I told you about', undefined],
+    ['de dos a tres horas', undefined],
+  ] as const)
+    expect(extract(text, initial()).unit, text).toBe(unit)
+})
+
+it('treats only a plain yes, no or unit as a bare reply', () => {
+  for (const text of ['Yes, please.', 'No, it’s not.', 'I’m in 3 B', 'Sí, gracias']) expect(bareReply(text), text).toBe(true)
+  for (const text of ['He is not okay', 'No, he has a knife', 'Yes and smoke']) expect(bareReply(text), text).toBe(false)
 })
 
 it('requires an explicit link before merging a different unit and tracks a later hazard', async () => {

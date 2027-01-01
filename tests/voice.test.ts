@@ -293,6 +293,21 @@ it('does not invent an ETA on hangup after accepting', async () => {
   expect(t.eta).toBeUndefined()
 })
 
+it('keeps an accepted job when the offer timer would run out before the ETA is confirmed', async () => {
+  const { chain, ticket, advance } = await server()
+  const { post } = await chain()
+  await post('answer', { AnsweredBy: 'human' })
+  await advance(50_000)
+  await post('decision', { Digits: '1' })
+  await advance(60_000)
+  expect((await ticket()).state).toBe('DISPATCHING')
+  expect((await post('eta', { Digits: '27' })).body).toContain('27 minutes')
+  await post('confirm', { Digits: '1' })
+  const t = await ticket()
+  expect(t).toMatchObject({ state: 'EN_ROUTE', assignee: 'jordan' })
+  expect(t.eta).toBe(t.accepted! + 27 * 60_000)
+})
+
 it('checks the live kill switch again after an offer', async () => {
   const { chain, ticket, advance, create, s } = await server()
   const { post } = await chain()
@@ -413,6 +428,51 @@ it('handles a signed ConversationRelay WebSocket and refuses replay', async () =
   expect((await ticket()).triage.severity).toBe('P0')
   const replay = await app.injectWS(path, { headers })
   expect((await once(replay, 'close'))[0]).toBe(1008)
+})
+
+async function relayCall() {
+  const { app, env, start, ticket } = await server('relay')
+  const path = (await start()).match(/wss:\/\/nightjar.example(\/voice\/socket\/\w+)/)![1]!
+  const headers = {
+    'x-twilio-signature': twilio.getExpectedTwilioSignature(env.TWILIO_AUTH_TOKEN, env.PUBLIC_URL + path, {}),
+  }
+  const ws = await app.injectWS(path, { headers })
+  const closed = once(ws, 'close')
+  ws.send(JSON.stringify({ type: 'setup', callSid: inbound }))
+  const say = (voicePrompt: string) => ws.send(JSON.stringify({ type: 'prompt', voicePrompt, last: true }))
+  const ask = async (text: string) => {
+    const reply = once(ws, 'message')
+    say(text)
+    return JSON.parse(String((await reply)[0])).token as string
+  }
+  return { ws, closed, say, ask, ticket }
+}
+
+it('lets the Relay model check a longer sentence that also reads as a plain no', async () => {
+  const text = JSON.stringify({ facts: { immediate_danger: true }, unit: null, language: null, name: null })
+  const model = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    Response.json({
+      object: 'response',
+      output: [{ type: 'message', content: [{ type: 'output_text', text }] }],
+    }),
+  )
+  const { closed, say, ticket } = await relayCall()
+  say('There is a man with a knife and he will not leave')
+  await closed
+  expect(model).toHaveBeenCalledOnce()
+  expect((await ticket()).triage.severity).toBe('P0')
+})
+
+it('keeps a Relay call going through a model outage while the local parser still follows', async () => {
+  const model = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'))
+  const { ws, ask } = await relayCall()
+  expect(await ask('Water is coming through the ceiling')).toContain('near a light')
+  expect(await ask('No, it is not anywhere near one')).toContain('apartment')
+  expect(model).toHaveBeenCalledTimes(2)
+  expect(await ask('3B')).toContain('Unit 3B')
+  expect(model).toHaveBeenCalledTimes(2)
+  expect(ws.readyState).toBe(1)
+  ws.close()
 })
 
 it.each(['error', 'tool', 'transcript', 'transcript followed by error', 'repeat'])(
@@ -1222,6 +1282,15 @@ it('reads a technician ETA from natural speech', () => {
     ['Thirty.', 30],
     ['Half an hour', 30],
     ['90', 90],
+    ['1 hour', 60],
+    ['Two hours.', 120],
+    ['a 2-hour drive', 120],
+    ['An hour and a half', 90],
+    ['two and a half hours', 150],
+    ['1 hour 30 minutes', 90],
+    ['an hour and 15 minutes', 75],
+    ['quarter of an hour', 15],
+    ['a hundred and twenty minutes', 120],
   ] as const)
     expect(minutes(text), text).toBe(eta)
   expect(minutes('soon')).toBeUndefined()
