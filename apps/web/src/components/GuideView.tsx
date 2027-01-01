@@ -17,8 +17,8 @@ export function GuideView({ meta }: { meta: GuideMeta }) {
         </p>
         <h1 className="m-0 mt-1 font-display text-2xl font-bold tracking-tight text-[var(--ink)]">How it works</h1>
         <p className="m-0 mt-1 text-sm text-[var(--ink-muted)]">
-          Nora handles after-hours maintenance calls for a fictional apartment building. Launch the interactive stage
-          free, or unlock Live Twilio Voice with a judge passcode.
+          Nora handles after-hours maintenance calls for a fictional apartment building. Watch the walkthrough, or call
+          Nora yourself from the live stage.
         </p>
       </div>
 
@@ -64,7 +64,7 @@ export function GuideView({ meta }: { meta: GuideMeta }) {
         <ArrowRight size={14} aria-hidden="true" />
       </Link>
 
-      <section className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-5">
+      <section className="flex flex-col gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-5">
         <h2 className="m-0 flex items-center gap-2 text-base font-semibold text-[var(--ink)]">
           <Radio size={16} aria-hidden="true" />
           <span>Twilio Voice &amp; Service Architecture</span>
@@ -115,7 +115,7 @@ export function GuideView({ meta }: { meta: GuideMeta }) {
         </div>
       </details>
 
-      <section className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-5">
+      <section className="flex flex-col gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-5">
         <h2 className="m-0 text-base font-semibold text-[var(--ink)]">Privacy and safety</h2>
         <p className="m-0 text-sm leading-relaxed text-[var(--ink-muted)]">
           Use fictional details only. Nightjar stores no audio. The demo keeps structured reports, session

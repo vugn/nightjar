@@ -4,7 +4,7 @@ A resident calls at 2 AM. Water is coming through the ceiling, next to a light. 
 
 Nightjar is a voice-first hackathon project for small property managers. **Nora** handles the conversation. A versioned policy decides urgency. A durable PostgreSQL queue offers one job at a time and tracks it through the arrival check. Every decision has an inspectable reason.
 
-![Nightjar switchboard showing missed offer, decline, 35-minute acceptance and simulated resident callback](docs/switchboard.png)
+![Nightjar ticket log showing a missed offer, a decline, a 27-minute acceptance and the resident callback](docs/switchboard.png)
 
 ## Architecture at a glance
 
@@ -45,14 +45,14 @@ Optional voice gateway terminal (for live webhook testing):
 DATABASE_URL=postgresql://nightjar:nightjar@127.0.0.1:55432/nightjar npm run dev:voice
 ```
 
-1. Select **Try a call** and choose the ceiling leak. Give unit **3B**, confirm the address and choose whether to receive an update.
-2. Watch Alex miss the offer and Priya decline. As Jordan, enter **27** minutes and accept. Check the resident update.
-3. Add the neighbor report. Confirm that there is still one assignment. Check arrival now, mark arrived and resolve the ticket.
-4. Expand **Audit & call details** and run **Recheck saved facts** to verify policy determinism. Download **Morning brief** from **Ticket log**.
-5. Try gas odor and a dishwasher that keeps its water inside. Compare the safety hold with the morning queue.
-6. In a fresh simulation, decline Jordan’s offer. Review the manager brief and approve the fictional Acme Plumbing offer or schedule a new search in 15 minutes. A safety hold has no vendor option.
+1. Select **Watch it in 60 seconds**. As Maya in unit 3B, tap the leak report.
+2. Alex misses the offer and Priya declines. Answer the technician phone as Jordan, press **1**, then dial **27#** or tap **Use 27 min ETA**.
+3. Answer the resident phone to hear the confirmed ETA, then open **View dispatch record**.
+4. In **Ticket log**, select **Add neighbor report** and confirm that there is still one assignment. Run **Recheck saved facts** to verify policy determinism. Download the **Morning brief**.
+5. Change who is on shift under **Roster** and run the walkthrough again.
+6. Compare the other cases in a terminal: `npm run sim -- gas` ends in a safety hold, `npm run sim -- routine` waits for the morning and `npm run sim -- escalation` reaches the manager. `npm run sim -- chat` lets you type a whole call.
 
-The opening scene and scenario selector are accelerated replays. **Try a call** creates private, persistent tickets. Local simulation uses text and optional browser speech without contacting a telephone network or paid AI service.
+The walkthrough creates a private, persistent ticket and runs on shortened timers. It plays recorded demo audio without contacting a telephone network or paid AI service. **Call Nora** needs the live setup below.
 
 ## Connect a phone and deploy
 

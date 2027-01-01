@@ -10,7 +10,7 @@ Before recording, write down the build, policy version, provider configuration, 
 | 02 | Linked phone | The signed call appears in one browser only. A second browser remains empty. Trying the same code again gives no access. |
 | 03 | English leak | Start with a ceiling leak. Wait for the electrical question and mention a nearby light. Confirm the warning precedes the address. Correct 3B to 2B and verify the saved unit. |
 | 04 | Consent | Refuse the update. Separately skip the technician role. The report still completes. No return call appears in the provider log. Repeat with silence. |
-| 05 | Full browser loop | Select **Be the technician**, grant microphone access and opt in separately as resident. Accept the incoming offer, enter 27 followed by #, then 1. Confirm the callback names Jordan and uses the confirmed ETA. |
+| 05 | Full browser loop | Select **Be the technician too**, grant microphone access and opt in separately as resident. Accept the incoming offer, enter 27 followed by #, then 1. Confirm the callback names Jordan and uses the confirmed ETA. |
 | 06 | Change of mind | Correct a proposed ETA before confirmation. Test a hangup after acceptance on another run. No unconfirmed ETA should be announced. |
 | 07 | Routine | Report water contained inside the dishwasher. P3, office queue, zero offers. |
 | 08 | Safety | Report a fictional gas odor. Check the exact selected language against the [script](../packages/scripts/index.ts). No address question, maintenance offer or return call. End the demo call. |

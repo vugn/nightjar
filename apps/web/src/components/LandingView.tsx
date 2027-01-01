@@ -20,7 +20,7 @@ export function LandingView() {
 
       <main className="nj-enter mx-auto flex min-h-[calc(100dvh-56px)] max-w-5xl flex-col justify-between px-4 py-10 sm:px-6 sm:py-14">
         <section className="my-auto grid grid-cols-1 items-center gap-12 lg:grid-cols-[1.1fr_0.9fr]">
-          <div className="space-y-6">
+          <div className="flex flex-col gap-6">
             <h1 className="m-0 font-display text-4xl font-bold leading-[1.08] tracking-tight sm:text-5xl">
               Most voice agents take a message. Nora gets someone to show up.
             </h1>
