@@ -1,5 +1,6 @@
-import { test, expect, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
+import { test } from './quiet.ts'
 
 async function checkNoOverflow(page: Page) {
   expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true)
@@ -37,7 +38,8 @@ test('landing page launches straight into full-screen guided onboarding with zer
 })
 
 test('full-screen seamless onboarding tutorial from Resident to Technician to Callback', async ({ page }, info) => {
-  test.setTimeout(90_000)
+  // Plays every demo clip: the technician phone rings only after about 20 seconds of audio.
+  test.setTimeout(120_000)
   await page.goto('/desk?start=1')
 
   if (info.project.name === 'Chromium') {
@@ -50,7 +52,7 @@ test('full-screen seamless onboarding tutorial from Resident to Technician to Ca
 
   // Step 2: Seamless handoff to Technician Jordan ringing -> Answer -> Keypad 1 + 27#
   const answerTech = page.getByRole('button', { name: /Answer call on TECHNICIAN PHONE/ })
-  await expect(answerTech).toBeVisible({ timeout: 25_000 })
+  await expect(answerTech).toBeVisible({ timeout: 45_000 })
   if (info.project.name === 'Chromium' || info.project.name === 'WebKit mobile') {
     await page.screenshot({ path: info.outputPath('desk-ringing.png'), fullPage: true })
   }
@@ -63,7 +65,7 @@ test('full-screen seamless onboarding tutorial from Resident to Technician to Ca
 
   // Step 3: Resident Maya gets automated ETA callback & all 3 legs remain in right-side transcript
   const answerResident = page.getByRole('button', { name: /Answer call on RESIDENT PHONE/ })
-  await expect(answerResident).toBeVisible({ timeout: 20_000 })
+  await expect(answerResident).toBeVisible({ timeout: 40_000 })
   await answerResident.click()
   await expect(page.getByText(/Jordan accepted the job and will arrive at Unit 3B in 27 minutes/i)).toBeVisible({
     timeout: 15_000,
@@ -93,6 +95,7 @@ test('editable roster, inline ticket audit log, morning brief download, and sess
   await page.getByRole('link', { name: 'Ticket log' }).first().click()
   await expect(page.getByText('No tickets yet')).toBeVisible()
   await page.getByRole('link', { name: 'Watch it in 60 seconds' }).click()
+  await page.getByRole('button', { name: 'Toggle demo audio' }).click()
 
   await page.getByRole('button', { name: /Water is coming through my ceiling near the light/i }).click()
   await page.getByRole('button', { name: /Answer call on TECHNICIAN PHONE/ }).click({ timeout: 25_000 })
