@@ -243,13 +243,12 @@ dialog.nj-dialog::backdrop {
   border-color: transparent;
 }
 
+/* Motion only: fading opacity would briefly drop text contrast below AA. */
 @keyframes nj-enter {
   from {
-    opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(8px);
   }
   to {
-    opacity: 1;
     transform: none;
   }
 }

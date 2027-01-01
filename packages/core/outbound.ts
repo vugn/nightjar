@@ -26,26 +26,27 @@ export function carrier(e: Env): Carrier {
   }
 }
 
-function minutes(text: string) {
-  if (/^\d{1,3}(?:\s*(?:min(?:ute)?s?))?\.?$/i.test(text.trim())) return parseInt(text, 10)
+// Keypad digits or speech such as "27", "about 25 minutes" or "I'll be there in twenty five".
+export function minutes(text: string) {
+  const digits = /\b(\d{1,3})\b/.exec(text)
+  if (digits) return parseInt(digits[1]!, 10)
   if (/half (an? )?hour/i.test(text)) return 30
+  if (/\b(an|one) hour\b/i.test(text)) return 60
   const words =
     'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(
       ' ',
     )
   const tens = 'zero ten twenty thirty forty fifty sixty seventy eighty ninety'.split(' ')
-  const phrase = text
-    .toLowerCase()
-    .replace(/[.,]/g, '')
-    .replace(/\s*(?:minutes?|mins?)$/, '')
-    .trim()
-    .split(/[ -]+/)
-  if (phrase.length > 2) return
-  const a = words.indexOf(phrase[0]!)
-  if (a >= 0 && phrase.length === 1) return a
-  const b = tens.indexOf(phrase[0]!)
-  const c = phrase.length === 1 ? 0 : words.indexOf(phrase[1]!)
-  if (b >= 2 && c >= 0 && c < 10) return b * 10 + c
+  const tokens = text.toLowerCase().split(/[^a-z]+/)
+  for (let i = 0; i < tokens.length; i++) {
+    const b = tens.indexOf(tokens[i]!)
+    if (b >= 2) {
+      const c = words.indexOf(tokens[i + 1] ?? '')
+      return b * 10 + (c > 0 && c < 10 ? c : 0)
+    }
+    const a = words.indexOf(tokens[i]!)
+    if (a > 0) return a
+  }
 }
 
 const outcome: Record<string, Outcome> = {
@@ -97,7 +98,7 @@ export class Outbound {
     if (
       !allowed ||
       !to ||
-      !(await s.quota('out:' + scope, 3)) ||
+      !(await s.quota('out:' + scope, 12)) ||
       !(await s.quota('global:out', e.MAX_OUTBOUND_DAILY))
     ) {
       await s.log(scope, t, 'call.paused', 'Callback controls or the call budget blocked this call.', 'policy')
@@ -279,19 +280,21 @@ export class Outbound {
       return endSpeech(say('Thank you.', 'Gracias.'))
     }
     const a = active(t)
-    if (a?.id !== c.token) return endSpeech('This offer has closed.')
+    if (a?.id !== c.token) {
+      await logTurn('Nora · Dispatch', 'This offer has already closed.')
+      return endSpeech('This offer has already closed.')
+    }
     const techName = a.staff.name.split(' ')[0] ?? 'Technician'
     if (first) {
       a.status = 'OFFERED'
       await s.save(c.scope, t)
       await s.schedule(c.scope, t, 'timeout', a.id + ':offer', limits.decisionSeconds * 1000)
-      await logTurn('Nora · Dispatch', brief(t))
-      return await ask(
-        'decision',
-        intro + brief(t) + ' Say yes or press one to accept. Press two to decline, nine to opt out.',
-      )
+      const offer = intro + brief(t) + ' Say yes or press 1 to accept, 2 to decline, or 9 to stop these calls.'
+      await logTurn('Nora · Dispatch', offer)
+      return await ask('decision', offer)
     }
-    if (/^(9|stop|do not call|don.t call)/i.test(user)) {
+    // Only the offer itself mentions 9; at the ETA prompt "9" or "90" is a number of minutes.
+    if (page === 'decision' && /^(9|stop|do not call|don.t call)\b/i.test(user)) {
       await logTurn(techName, 'Opted out of calls (pressed 9).')
       await this.calls.mute(c.scope)
       await this.response(c, t, 'OPT_OUT')
@@ -306,12 +309,9 @@ export class Outbound {
       }
       await s.updateCallDataAndTicket(c.sid, 'accepted', c.ticket)
       await logTurn(techName, user === '1' ? 'Accepted job (pressed 1).' : user)
-      await logTurn('Nora · Dispatch', 'How many minutes until you arrive?')
-      return await ask(
-        'eta',
-        'How many minutes until you arrive? Say a number or enter minutes followed by pound.',
-        true,
-      )
+      const prompt = 'How many minutes until you arrive? Say a number, or type it and press pound.'
+      await logTurn('Nora · Dispatch', prompt)
+      return await ask('eta', prompt, true)
     }
     if (!answering(c)) return goodbye()
     if (page === 'eta' || page === 'retry') {
@@ -325,12 +325,19 @@ export class Outbound {
           eta + ' minutes to ' + t.unit + '. Press one to confirm or two to correct.',
         )
       }
-      if (page === 'eta') return await ask('retry', 'Enter minutes from 1 to 240, followed by pound.', true)
+      if (page === 'eta') {
+        if (user) await logTurn(techName, user)
+        const prompt = 'Sorry, I didn’t catch that. Enter minutes from 1 to 240, followed by pound.'
+        await logTurn('Nora · Dispatch', prompt)
+        return await ask('retry', prompt, true)
+      }
     }
     const eta = page.startsWith('confirm') && user === '1' ? Number(String(c.data).split(':')[1]) : undefined
     if (page === 'confirm' && user === '2') {
       await logTurn(techName, 'Requested to correct ETA (pressed 2).')
-      return await ask('retry', 'Enter minutes from 1 to 240, followed by pound.', true)
+      const prompt = 'Enter minutes from 1 to 240, followed by pound.'
+      await logTurn('Nora · Dispatch', prompt)
+      return await ask('retry', prompt, true)
     }
     await logTurn(techName, eta ? 'Confirmed ' + eta + ' minutes ETA.' : 'Accepted job.')
     await logTurn('Nora · Dispatch', eta ? 'Thank you. Your arrival time is confirmed.' : 'Thank you.')

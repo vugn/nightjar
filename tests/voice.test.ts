@@ -21,7 +21,8 @@ import {
 import { issueCode } from '../packages/core/pair.ts'
 import { snapshot } from '../packages/core/snapshot.ts'
 import { liveChannel, parseTurnToolArgs } from '../packages/core/models.ts'
-import type { Carrier } from '../packages/core/outbound.ts'
+import { minutes, type Carrier } from '../packages/core/outbound.ts'
+import { mergeLiveTurn } from '../packages/core/calls.ts'
 import { active } from '../packages/dispatch/state.ts'
 import { scripts } from '../packages/scripts/index.ts'
 import { signedHttp, signedUpgrade } from '../packages/core/probe.ts'
@@ -1186,4 +1187,42 @@ it('keeps a caller it may not dial back on the line and reads the dispatch aloud
   expect(end).toMatch(/Alex didn’t answer.*Priya can’t take it.*Jordan accepted the job\. Estimated arrival in 35 minutes/s)
   expect(end).toContain('Hangup')
   expect(create).not.toHaveBeenCalled()
+})
+
+it('merges a live caller turn without duplicating it around a model acknowledgement', () => {
+  const greet = { speaker: 'Nora', text: 'Harborview Lofts demo. I’m Nora. What’s going on?', at: 1 }
+  const said = { speaker: 'Resident', text: 'water coming through my ceiling', at: 2 }
+  const ack = { speaker: 'Nora', text: 'Mm-hmm.', at: 3 }
+  expect(mergeLiveTurn([greet, said, ack], 'Water is coming through my ceiling.', 4, false)).toEqual([
+    greet,
+    { ...said, text: 'Water is coming through my ceiling.' },
+    ack,
+  ])
+  // A cut-off acknowledgement at hand-off is dropped.
+  expect(mergeLiveTurn([greet, said, { ...ack, text: 'Got' }], 'Maya Lin', 4, true)).toEqual([
+    greet,
+    { ...said, text: 'Maya Lin' },
+  ])
+  // The caller's line has not arrived yet: append it after the previous reply, never over an older turn.
+  const asked = { speaker: 'Nora', text: 'Is that right?', at: 5 }
+  expect(mergeLiveTurn([greet, said, asked], 'Correct', 6, false)).toEqual([
+    greet,
+    said,
+    asked,
+    { speaker: 'Resident', text: 'Correct', at: 6 },
+  ])
+})
+
+it('reads a technician ETA from natural speech', () => {
+  for (const [text, eta] of [
+    ['27', 27],
+    ['27 minutes.', 27],
+    ['About 25 minutes.', 25],
+    ['I can be there in twenty five', 25],
+    ['Thirty.', 30],
+    ['Half an hour', 30],
+    ['90', 90],
+  ] as const)
+    expect(minutes(text), text).toBe(eta)
+  expect(minutes('soon')).toBeUndefined()
 })

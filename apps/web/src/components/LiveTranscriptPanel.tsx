@@ -11,6 +11,8 @@ export type TranscriptEntry = {
   leg?: TranscriptLeg
   reveal?: boolean
   streaming?: boolean
+  // A dispatch step (missed, declined, escalated), shown as a status line rather than speech.
+  system?: boolean
 }
 
 const LEG_LABELS: Record<TranscriptLeg, string> = {
@@ -124,7 +126,8 @@ export function LiveTranscriptPanel({
   }, [entries, revealed, active, reducedMotion])
 
   const lastRevealed = entries.at(-1)?.id ? revealed[entries.at(-1)!.id] : undefined
-  const scrollSignature = entries.length + ':' + (entries.at(-1)?.text.length ?? 0) + ':' + (lastRevealed ?? 0)
+  const scrollSignature =
+    entries.length + ':' + (entries.at(-1)?.text.length ?? 0) + ':' + (lastRevealed ?? 0)
   const prevScrollSigRef = useRef('')
   useEffect(() => {
     if (prevScrollSigRef.current === scrollSignature) return
@@ -152,7 +155,9 @@ export function LiveTranscriptPanel({
             }
             aria-hidden="true"
           />
-          <h2 className="m-0 text-xs font-bold uppercase tracking-wider text-[var(--ink)]">Live transcript</h2>
+          <h2 className="m-0 text-xs font-bold uppercase tracking-wider text-[var(--ink)]">
+            Live transcript
+          </h2>
         </div>
         <span className="num rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--ink-muted)]">
           {statusText || (active ? 'Active call' : entries.length ? 'Recorded' : 'Waiting')}
@@ -217,27 +222,35 @@ export function LiveTranscriptPanel({
                     <span className="h-px flex-1 bg-[var(--border)]" />
                   </div>
                 )}
-                <div
-                  className={
-                    'rounded-xl border px-3 py-2 leading-relaxed ' +
-                    (isNora
-                      ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]'
-                      : 'border-[var(--border)] bg-[var(--surface-subtle)]')
-                  }
-                >
-                  <div className="mb-0.5 flex items-center justify-between gap-2">
-                    <span className={'font-bold ' + (isNora ? 'text-[var(--accent)]' : 'text-[var(--ink)]')}>
-                      {entry.speaker}
-                    </span>
-                    {(entry.streaming || revealing) && (
+                {entry.system ? (
+                  <p className="m-0 text-center text-[11px] font-medium text-[var(--ink-muted)]">
+                    {entry.text}
+                  </p>
+                ) : (
+                  <div
+                    className={
+                      'rounded-xl border px-3 py-2 leading-relaxed ' +
+                      (isNora
+                        ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]'
+                        : 'border-[var(--border)] bg-[var(--surface-subtle)]')
+                    }
+                  >
+                    <div className="mb-0.5 flex items-center justify-between gap-2">
                       <span
-                        className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--accent)]"
-                        aria-hidden="true"
-                      />
-                    )}
+                        className={'font-bold ' + (isNora ? 'text-[var(--accent)]' : 'text-[var(--ink)]')}
+                      >
+                        {entry.speaker}
+                      </span>
+                      {(entry.streaming || revealing) && (
+                        <span
+                          className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--accent)]"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                    <p className="m-0 text-[var(--ink)]">{shownText}</p>
                   </div>
-                  <p className="m-0 text-[var(--ink)]">{shownText}</p>
-                </div>
+                )}
               </div>
             )
           })

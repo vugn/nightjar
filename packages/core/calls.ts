@@ -27,6 +27,25 @@ export function appendTranscriptLine(
   return base
 }
 
+// A Live acknowledgement ("Mm-hmm", "Got it") can land between the caller's line and the real reply.
+// Questions are real prompts, never acknowledgements.
+const isAck = (l: TranscriptLine) =>
+  l.speaker === 'Nora' && !l.text.includes('?') && l.text.replace(/[^\p{L}\d]+/gu, ' ').trim().split(' ').length <= 3
+
+// Merge a delegated caller turn into the provider transcript without duplicating the caller's line.
+export function mergeLiveTurn(lines: TranscriptLine[], spoken: string, at: number, final: boolean) {
+  let end = lines.length
+  while (end > 0 && isAck(lines[end - 1]!)) end--
+  // On hand-off the socket closes mid-acknowledgement; drop the cut-off fragment.
+  const kept = final ? lines.slice(0, end) : [...lines]
+  const last = lines[end - 1]
+  if (last?.speaker === 'Resident') {
+    kept[end - 1] = { ...last, text: spoken }
+    return kept
+  }
+  return appendTranscriptLine(kept, 'Resident', spoken, at)
+}
+
 export class Calls {
   env: Env
   store: Store
@@ -184,8 +203,8 @@ export class Calls {
           : [{ speaker: 'Nora', text: previous.reply, at: call.started }]
       const cleanSpoken = spoken.trim()
       const transcript =
-        opts?.deferReply && cleanSpoken && seeded.at(-1)?.speaker === 'Resident'
-          ? [...seeded.slice(0, -1), { speaker: 'Resident', text: cleanSpoken, at: seeded.at(-1)!.at }]
+        opts?.deferReply && cleanSpoken
+          ? mergeLiveTurn(seeded, cleanSpoken, now, ['done', 'consent', 'tech'].includes(next.phase))
           : appendTranscriptLine(seeded, 'Resident', spoken, now)
       const appendReply =
         !['consent', 'tech'].includes(next.phase) && (!opts?.deferReply || next.phase === 'done')

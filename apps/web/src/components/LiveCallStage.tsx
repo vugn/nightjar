@@ -101,6 +101,24 @@ export function LiveCallStage({ onReplayDemo }: { onReplayDemo: () => void }) {
           leg,
           reveal: leg !== 'inbound' && (detail?.speaker?.startsWith('Nora') ?? false),
         })
+      } else if (ev.kind.startsWith('offer.') && ev.kind !== 'offer.queued' && ev.kind !== 'offer.presented') {
+        persistentEntries.push({ id: 'ev-' + ev.id, speaker: 'Nightjar', text: ev.text, leg: 'tech', system: true })
+      } else if (ev.kind === 'call.paused') {
+        persistentEntries.push({
+          id: 'ev-' + ev.id,
+          speaker: 'Nightjar',
+          text: 'Return call skipped: this session reached its demo call limit.',
+          leg: 'tech',
+          system: true,
+        })
+      } else if (ev.kind === 'manager.escalated') {
+        persistentEntries.push({
+          id: 'ev-' + ev.id,
+          speaker: 'Nightjar',
+          text: 'No technician confirmed, so the on-call manager has the ticket.',
+          leg: 'tech',
+          system: true,
+        })
       } else if (ev.kind === 'callback.delivered' && !hasCallbackLine) {
         hasCallbackLine = true
         persistentEntries.push({
