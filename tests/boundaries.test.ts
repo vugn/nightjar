@@ -687,3 +687,13 @@ it('lets a second phone join one role through its link without touching the sess
     Object.assign(webRuntime.env, saved)
   }
 })
+
+it('takes a stray word for a name only after asking for one', () => {
+  const heard = (text: string, name: string, phase?: 'name') =>
+    turn({ ...initial(), ...(phase ? { phase } : {}) }, text, { callback: true, technician: true }, { facts: {}, name })
+      .residentName
+  expect(heard('Parkview', 'Parkview')).toBeUndefined()
+  expect(heard('Parkview', 'Parkview', 'name')).toBe('Parkview')
+  expect(heard('This is Maya Lin', 'Maya Lin')).toBe('Maya Lin')
+  expect(heard('Maya Lin here, my ceiling is leaking', 'Maya Lin')).toBe('Maya Lin')
+})

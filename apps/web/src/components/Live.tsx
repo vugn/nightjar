@@ -213,6 +213,7 @@ function Caller({ ticket }: { ticket?: Ticket }) {
     )
 
   const phase = data.intake?.phase
+  const keys = data.calls.some((c) => c.leg === 'inbound' && c.ended === null && c.provider === 'ivr')
   const legs: Record<string, { owner?: string; ringing: string; talking: string; note: string }> = {
     tech: {
       owner: 'Jordan’s phone',
@@ -248,9 +249,17 @@ function Caller({ ticket }: { ticket?: Ticket }) {
           leg?.note ??
           (phase === 'consent' || phase === 'tech'
             ? 'She’s waiting for a key: 1 for yes, 2 for no.'
-            : 'Talk to her like you would on any phone.')
+            : keys
+              ? 'Answer with the keypad from here.'
+              : 'Talk to her like you would on any phone.')
         }
-        keypad={phase === 'consent' || phase === 'tech' || phone.leg === 'tech' || phone.leg === 'arrival'}
+        keypad={
+          phase === 'consent' ||
+          phase === 'tech' ||
+          phone.leg === 'tech' ||
+          phone.leg === 'arrival' ||
+          (keys && !leg)
+        }
         muted={phone.muted}
         onAnswer={phone.accept}
         onDecline={phone.reject}

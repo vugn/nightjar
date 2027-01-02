@@ -536,6 +536,9 @@ it.each(['error', 'tool', 'transcript', 'transcript followed by error', 'repeat'
         },
       }),
     )
+    // OpenAI refuses the whole session above 800 ms.
+    const { session } = frames[0] as unknown as { session: { delegation: { acknowledgement_delay_ms: number } } }
+    expect(session.delegation.acknowledgement_delay_ms).toBeLessThanOrEqual(800)
     inject({ type: 'session.started' })
     expect(frames[1]?.type).toBe('session.commentary.append')
     const back = once(ws, 'message')
