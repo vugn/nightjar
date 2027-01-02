@@ -135,7 +135,7 @@ export class Calls {
         t.consent = false
         t.playTech = false
         if (t.callback === 'pending') t.callback = 'paused'
-        await s.deleteTicketJobs(t.id, ['callback', 'dial', 'check'])
+        await s.deletePendingResidentJobs(t.id)
         await s.log(scope, t, 'consent.revoked', 'Caller stopped return calls in this session.', 'twilio')
         await s.save(scope, t)
       }

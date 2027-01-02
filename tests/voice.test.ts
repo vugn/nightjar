@@ -28,6 +28,7 @@ import { scripts } from '../packages/scripts/index.ts'
 import { signedHttp, signedUpgrade } from '../packages/core/probe.ts'
 import { SpeechCache } from '../packages/core/tts.ts'
 import { createTestStore } from './helpers.ts'
+import { deviceAction, deviceView, findDevice, inviteDevice } from '../packages/core/devices.ts'
 
 const inbound = 'CA' + 'a'.repeat(32)
 const tech = 'CA' + 'b'.repeat(32)
@@ -1230,6 +1231,149 @@ it('streams GPT-Live output transcript deltas instead of showing Nora replies ah
   )
   inject({ type: 'session.input_transcript.delta', delta: 'I smell gas in my kitchen.' })
   await vi.waitFor(async () => expect((await calls.read(inbound)).phase).toBe('done'), { timeout: 4000 })
+})
+
+// A caller on hold, with phones standing in for some of the team.
+async function onDevices(...staff: string[]) {
+  const ctx = await server()
+  const { send, calls, s, create, getNow } = ctx
+  const From = '+12025550199'
+  await send('/voice/inbound', { From })
+  const scope = (await calls.get(inbound))!.scope
+  const target = (id: string) => 'client:nj_' + Buffer.from(id.padEnd(20, '.')).toString('hex')
+  const keys: Record<string, string> = {}
+  for (const id of staff) {
+    keys[id] = await inviteDevice(calls, scope, id)
+    await s.updateDevice(scope, id, { target: target(id), seen: getNow() })
+  }
+  for (const page of ['issue', 'electric', 'unit'])
+    await send('/voice/ivr/' + page + '/0', { From, Digits: '1' })
+  const ring = (sid: string) => {
+    const options = create.mock.calls.at(-1)![0]
+    return {
+      options,
+      post: (page: string, f: Form = {}) => send(options.url!.slice(0, -6) + page, { CallSid: sid, ...f }),
+    }
+  }
+  const hold = async (seen: number, loop: number) =>
+    (await send('/voice/hold/' + seen + '/' + loop, { From })).body
+  const view = async (id: string) => deviceView(calls, (await findDevice(calls, keys[id]!))!)
+  const t = async () => (await s.tickets(scope))[0]!
+  return { ...ctx, scope, target, keys, ring, hold, view, t, From }
+}
+
+it('rings a phone that joined as the technician while the resident holds, then reads that ETA to the resident', async () => {
+  const { advance, create, ring, hold, view, t, target } = await onDevices('jordan')
+  await advance(8000)
+  expect(create).toHaveBeenCalledOnce()
+  const { options, post } = ring(tech)
+  expect(options.to).toBe(target('jordan'))
+  expect(options.machineDetection).toBeUndefined()
+  expect((await t()).attempts.map((a) => [a.staff.id, a.simulated, a.status])).toEqual([
+    ['alex', true, 'NO_ANSWER'],
+    ['priya', true, 'DECLINED'],
+    ['jordan', false, 'RINGING'],
+  ])
+  expect(await hold(0, 1)).toMatch(/Priya can’t take it\. Calling Jordan\./)
+  expect((await view('jordan'))!.phase).toBe('offer')
+
+  expect((await post('answer')).body).toContain('press 1 to accept')
+  expect((await view('jordan'))!.lines.at(-1)!.expects).toBe('decision')
+  expect(await hold(5, 2)).toContain('Jordan picked up')
+  await post('decision', { Digits: '1' })
+  expect((await view('jordan'))!.lines.at(-1)!.expects).toBe('eta')
+  await post('eta', { Digits: '20' })
+  expect((await view('jordan'))!.lines.at(-1)!.expects).toBe('confirm')
+  await post('confirm', { Digits: '1' })
+
+  expect(await hold(6, 3)).toMatch(/Jordan accepted the job\. Estimated arrival in 20 minutes.*Hangup/s)
+  expect(await view('jordan')).toMatchObject({ phase: 'job', job: { unit: '3B', state: 'EN_ROUTE' } })
+})
+
+it('moves on for real when a phone declines, ignores the call, or has gone to sleep', async () => {
+  const { advance, calls, s, scope, keys, create, ring, t, target, hold, getNow } = await onDevices(
+    'alex',
+    'priya',
+    'jordan',
+  )
+  await advance(2000)
+  expect(ring(tech).options.to).toBe(target('alex'))
+  // Alex taps decline while it rings. Nobody waits for the carrier to report it.
+  await deviceAction(calls, (await findDevice(calls, keys.alex!))!, 'decline')
+  await ring(tech).post('status', { CallStatus: 'busy' })
+  await advance(2000)
+  expect(ring(update).options.to).toBe(target('priya'))
+  // Jordan's phone locked itself, so Jordan is simulated again.
+  await s.updateDevice(scope, 'jordan', { seen: getNow() - 60_000 })
+  await ring(update).post('status', { CallStatus: 'no-answer' })
+  await advance(6000)
+  expect(create).toHaveBeenCalledTimes(2)
+  expect((await t()).attempts.map((a) => [a.staff.id, a.simulated, a.status])).toEqual([
+    ['alex', false, 'DECLINED'],
+    ['priya', false, 'NO_ANSWER'],
+    ['jordan', true, 'ACCEPTED'],
+  ])
+  expect(await hold(0, 1)).toMatch(/Alex can’t take it.*Priya didn’t answer.*Jordan accepted/s)
+})
+
+it('reports a tap on decline as a decline even when only the carrier says so', async () => {
+  const { advance, ring, t } = await onDevices('alex')
+  await advance(2000)
+  await ring(tech).post('status', { CallStatus: 'busy' })
+  expect((await t()).attempts[0]!.status).toBe('DECLINED')
+})
+
+it('stops ringing only the phone that pressed nine, and ends its link', async () => {
+  const { advance, calls, s, scope, keys, ring, t } = await onDevices('alex', 'jordan')
+  await advance(2000)
+  await ring(tech).post('answer')
+  expect((await ring(tech).post('decision', { Digits: '9' })).body).toContain('Calls are off for this phone')
+  expect((await t()).attempts[0]!.status).toBe('OPT_OUT')
+  expect(await findDevice(calls, keys.alex!)).toBeUndefined()
+  expect((await s.listDevices(scope)).map((d) => d.staff)).toEqual(['jordan'])
+  expect((await s.scope(scope))!.muted).toBe(false)
+})
+
+it('lets the person who took the job give it up or arrive, and nobody else', async () => {
+  const { advance, calls, keys, ring, t, view } = await onDevices('alex', 'jordan')
+  await advance(2000)
+  await ring(tech).post('answer')
+  await ring(tech).post('decision', { Digits: '1' })
+  await ring(tech).post('eta', { Digits: '15' })
+  await ring(tech).post('confirm', { Digits: '1' })
+  const alex = (await findDevice(calls, keys.alex!))!
+  const jordan = (await findDevice(calls, keys.jordan!))!
+  await expect(deviceAction(calls, jordan, 'arrived')).rejects.toThrow('You have no open job.')
+  await expect(deviceAction(calls, alex, 'decline')).rejects.toThrow('already closed')
+  await deviceAction(calls, alex, 'withdraw')
+  expect(await t()).toMatchObject({ state: 'DISPATCHING', round: 1 })
+  expect((await view('alex'))!.phase).toBe('standby')
+})
+
+it('ties a join key to one role in one session and replaces it on a new invitation', async () => {
+  const { calls, s, scope, keys, view } = await onDevices('alex')
+  const other = await s.create()
+  const stranger = await inviteDevice(calls, other, 'alex')
+  expect((await findDevice(calls, stranger))!.scope).toBe(other)
+  expect(JSON.stringify(await view('alex'))).not.toContain(scope)
+  await expect(inviteDevice(calls, scope, 'dana')).rejects.toThrow('on-call team')
+  const again = await inviteDevice(calls, scope, 'alex')
+  expect(await findDevice(calls, keys.alex!)).toBeUndefined()
+  expect((await findDevice(calls, again))!.target).toBeNull()
+  expect((await snapshot(s, scope)).devices).toEqual([{ staff: 'alex', joined: false, live: false }])
+})
+
+it('gives technician phones a token that can ring but never dial', () => {
+  const env = environment({
+    TWILIO_ACCOUNT_SID: 'AC' + '1'.repeat(32),
+    TWILIO_API_KEY: 'SK' + '1'.repeat(32),
+    TWILIO_API_SECRET: 'x',
+    TWILIO_TWIML_APP_SID: 'AP' + '1'.repeat(32),
+  })
+  const grants = (token: string) =>
+    JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString()).grants.voice
+  expect(grants(browserToken(env, 'nj_x', false))).toEqual({ incoming: { allow: true } })
+  expect(grants(browserToken(env, 'nj_x')).outgoing).toBeDefined()
 })
 
 it('keeps a caller it may not dial back on the line and reads the dispatch aloud', async () => {

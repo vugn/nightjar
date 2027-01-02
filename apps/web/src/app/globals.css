@@ -1,264 +1,1070 @@
 @import "tailwindcss";
 
+@theme inline {
+  --font-sans:
+    "Atkinson Hyperlegible Next Variable", "Atkinson Hyperlegible Next", ui-sans-serif, system-ui, sans-serif;
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-panel: var(--panel);
+  --color-well: var(--well);
+  --color-line: var(--line);
+  --color-edge: var(--edge);
+  --color-main: var(--main);
+  --color-main-ink: var(--main-ink);
+  --color-lamp: var(--lamp);
+  --color-go: var(--go);
+  --color-stop: var(--stop);
+  --breakpoint-wide: 68.75rem;
+}
+
+/* Two hours of one night: a hazy morning and 2 AM. Either can be scoped to a part of a page, and the film sets both. */
+:root,
+.morning {
+  color-scheme: light;
+  --sky: #e2e9ef;
+  --haze: #ecf1f5;
+  --ink: #14273b;
+  --soft: #455d76;
+  --panel: #f8fafc;
+  --well: #e7eef4;
+  --line: #cbd6e0;
+  --edge: #74899e;
+  --main: #14273b;
+  --main-ink: #ffffff;
+  --lamp: #8f4c00;
+  --go: #0b6238;
+  --stop: #b0261c;
+}
+
+.dark:not(:has([data-hour="morning"])),
+:root:has([data-hour="night"]) {
+  color-scheme: dark;
+  --sky: #0b1626;
+  --haze: #08101d;
+  --ink: #e9f0f7;
+  --soft: #a9bbcd;
+  --panel: #122135;
+  --well: #1c2f48;
+  --line: #2b425d;
+  --edge: #7189a3;
+  --main: #ffc36b;
+  --main-ink: #24160a;
+  --lamp: #ffc36b;
+  --go: #7fd6a4;
+  --stop: #ffa094;
+}
+
+/* Registered as colours, so dawn breaks over the interface as slowly as it does over the building. */
+@property --sky {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #14273b;
+}
+@property --haze {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #14273b;
+}
+@property --ink {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #14273b;
+}
+@property --soft {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #14273b;
+}
+@property --panel {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #14273b;
+}
+@property --well {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #14273b;
+}
+@property --line {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #14273b;
+}
+@property --edge {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #14273b;
+}
+@property --main {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #14273b;
+}
+@property --main-ink {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #14273b;
+}
+@property --lamp {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #14273b;
+}
+@property --go {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #14273b;
+}
+@property --stop {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #14273b;
+}
 :root {
-  --canvas: #f7f7f5;
-  --surface: #ffffff;
-  --surface-subtle: #fafaf8;
-  --surface-hover: #f1f1ec;
-  --border: #e4e4e0;
-  --border-strong: #cfcfc8;
-  --ink: #141413;
-  --ink-muted: #575652;
-  --ink-faint: #6b6a65;
-  --accent: #b45309;
-  --accent-hover: #9a4507;
-  --accent-ink: #ffffff;
-  --accent-soft: #fff6eb;
-  --accent-border: #f2cfab;
-  --emerald: #047857;
-  --emerald-soft: #ecfdf5;
-  --emerald-border: #86efac;
-  --crimson: #b91c1c;
-  --crimson-soft: #fef2f2;
-  --crimson-border: #fca5a5;
-  --slate-pill: #f1f1ed;
-  --font-sans: "IBM Plex Sans Variable", "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-display: "Manrope Variable", "Manrope", "IBM Plex Sans Variable", sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  transition:
+    --sky 1.4s,
+    --haze 1.4s,
+    --ink 1.4s,
+    --soft 1.4s,
+    --panel 1.4s,
+    --well 1.4s,
+    --line 1.4s,
+    --edge 1.4s,
+    --main 1.4s,
+    --main-ink 1.4s,
+    --lamp 1.4s,
+    --go 1.4s,
+    --stop 1.4s;
 }
 
-.dark {
-  --canvas: #0d0f12;
-  --surface: #14171c;
-  --surface-subtle: #191d24;
-  --surface-hover: #20252e;
-  --border: #252a34;
-  --border-strong: #353c4a;
-  --ink: #f2f4f7;
-  --ink-muted: #a8b0bd;
-  --ink-faint: #8e96a4;
-  --accent: #f59e0b;
-  --accent-hover: #fbbf24;
-  --accent-ink: #0d0f12;
-  --accent-soft: rgba(245, 158, 11, 0.14);
-  --accent-border: rgba(245, 158, 11, 0.42);
-  --emerald: #34d399;
-  --emerald-soft: rgba(16, 185, 129, 0.14);
-  --emerald-border: rgba(52, 211, 153, 0.45);
-  --crimson: #f87171;
-  --crimson-soft: rgba(239, 68, 68, 0.14);
-  --crimson-border: rgba(248, 113, 113, 0.45);
-  --slate-pill: #1e232c;
-}
-
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-
-html {
-  background: var(--canvas);
-  color: var(--ink);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-}
-
-body {
-  margin: 0;
-  min-height: 100vh;
-  background: var(--canvas);
-  color: var(--ink);
-}
-
-h1,
-h2,
-h3,
-.font-display {
-  font-family: var(--font-display);
-}
-
-.num,
-time,
-code,
-.font-mono {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-}
-
-button,
-a,
-input,
-select {
-  font-family: inherit;
-}
-
-a[href],
-button:not(:disabled),
-summary,
-select:not(:disabled),
-label[for],
-input[type="checkbox"]:not(:disabled),
-input[type="radio"]:not(:disabled) {
-  cursor: pointer;
-}
-
-button:disabled,
-select:disabled,
-input:disabled {
-  cursor: not-allowed;
-}
-
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-@keyframes nj-orb-breathe {
-  0%,
-  100% {
-    transform: scale(0.95);
+@layer base {
+  html {
+    background: var(--sky);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 106.25%;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    scrollbar-color: var(--edge) transparent;
   }
-  50% {
-    transform: scale(1.06);
+  body {
+    min-height: 100dvh;
+    overflow-x: clip;
+  }
+  .dark,
+  .morning {
+    color: var(--ink);
+  }
+  h1,
+  h2,
+  h3 {
+    font-weight: 680;
+    letter-spacing: -0.018em;
+    line-height: 1.06;
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  em {
+    font-style: italic;
+  }
+  a[href],
+  button:not(:disabled),
+  summary,
+  select:not(:disabled),
+  label:has(input:not(:disabled)) {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  :focus-visible {
+    outline: 3px solid var(--lamp);
+    outline-offset: 3px;
+    border-radius: 4px;
   }
 }
 
-@keyframes nj-orb-ripple {
-  0% {
-    transform: scale(0.86);
-    opacity: 0.72;
+@layer components {
+  /* ---- The building, behind every page ---- */
+  .scene,
+  .scene > * {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100lvh;
   }
-  100% {
-    transform: scale(1.42);
+  .scene {
+    z-index: -1;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .scene canvas {
     opacity: 0;
+    transition: opacity 0.7s;
   }
-}
-
-.nj-orb-ring {
-  opacity: 0.35;
-}
-
-.nj-orb--active .nj-orb-core {
-  animation: nj-orb-breathe 1.6s ease-in-out infinite;
-}
-
-.nj-orb--active .nj-orb-ring-1 {
-  animation: nj-orb-ripple 2s ease-out infinite;
-}
-
-.nj-orb--active .nj-orb-ring-2 {
-  animation: nj-orb-ripple 2s ease-out 0.65s infinite;
-}
-
-.nj-orb--ringing .nj-orb-ring-1 {
-  animation: nj-orb-ripple 1.35s ease-out infinite;
-}
-
-.nj-orb--ringing .nj-orb-ring-2 {
-  animation: nj-orb-ripple 1.35s ease-out 0.45s infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .speaking .wave rect,
-  .nj-orb--active .nj-orb-core,
-  .nj-orb--active .nj-orb-ring-1,
-  .nj-orb--active .nj-orb-ring-2,
-  .nj-orb--ringing .nj-orb-ring-1,
-  .nj-orb--ringing .nj-orb-ring-2 {
-    animation: none;
-  }
-}
-
-.wave rect {
-  fill: var(--accent);
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
-.speaking .wave rect {
-  animation: nightjar-wave 1.15s ease-in-out infinite alternate;
-}
-
-.speaking .wave rect:nth-child(odd) {
-  animation-delay: 0.25s;
-}
-
-.paused .wave rect {
-  animation-play-state: paused;
-}
-
-@keyframes nightjar-wave {
-  from {
-    transform: scaleY(0.5);
-    opacity: 0.72;
-  }
-  to {
-    transform: scaleY(1);
+  .scene[data-live="true"] canvas {
     opacity: 1;
   }
+  /* Stills of the same scene: the first paint, and the whole show without a graphics chip. */
+  .poster {
+    background: var(--day) center / cover no-repeat;
+  }
+  .dark .scene:not([data-day]) .poster,
+  .scene[data-day="false"] .poster {
+    background-image: var(--night);
+  }
+  .scene[data-day="true"] {
+    background: #e2e9ef;
+  }
+  .scene[data-day="false"] {
+    background: #0b1626;
+  }
+  .scene[data-live="false"] .poster {
+    transition: background-image 0.4s;
+  }
+  @media (max-aspect-ratio: 4 / 5) {
+    .poster[data-view="front"] {
+      --night: url(/scene/tall-night.webp) !important;
+      --day: url(/scene/tall-day.webp) !important;
+    }
+    .poster:not([data-view="front"]) {
+      height: 60svh;
+      background-position: 28% 0;
+      mask-image: linear-gradient(#000 80%, transparent);
+    }
+  }
+  @media (min-width: 68.75rem) {
+    /* The stills leave room for a sheet on the right. The story has its text on the left instead. */
+    :root:has([data-at]) .poster:not([data-view="front"]) {
+      left: 34vw;
+      mask-image: linear-gradient(90deg, transparent, #000 16rem);
+    }
+  }
+
+  /* ---- Names over the city ---- */
+  .pin {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    width: 0;
+    pointer-events: none;
+    visibility: hidden;
+    opacity: 0;
+    transition: opacity 0.4s;
+  }
+  .pin[data-on="true"] {
+    visibility: visible;
+    opacity: 1;
+  }
+  .pin > span {
+    position: absolute;
+    bottom: 2rem;
+    left: 0;
+    padding: 0.3rem 0.7rem 0.35rem;
+    --shift: clamp(var(--min, -50%), -50%, var(--max, -50%));
+    transform: translateX(var(--shift));
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--ink);
+    font-size: 0.94rem;
+    line-height: 1.2;
+    text-align: center;
+    white-space: nowrap;
+  }
+  .pin > span::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: max(6px, calc(-1 * var(--shift)));
+    width: 2px;
+    height: 1.7rem;
+    margin-left: -1px;
+    background: var(--panel);
+  }
+  .pin small {
+    display: block;
+    color: var(--soft);
+    font-size: 0.85rem;
+  }
+  .pin[data-how="ringing"] small,
+  .pin[data-how="talking"] small {
+    color: var(--lamp);
+  }
+  .pin[data-how="going"] small {
+    color: var(--go);
+  }
+  .pin[data-how="declined"] small {
+    color: var(--stop);
+  }
+  .pin[data-how="off"] > span {
+    opacity: 0.66;
+  }
+  @media (max-width: 68.74rem) {
+    /* Above the subtitles there is room for one name: whoever Nora is busy with. */
+    :root:has(.subtitles) .pin:not([data-how="ringing"], [data-how="talking"], [data-how="going"]) {
+      display: none;
+    }
+  }
+
+  /* ---- Controls ---- */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    min-height: 3rem;
+    padding: 0.55rem 1.25rem 0.6rem;
+    border: 2px solid var(--edge);
+    border-radius: 10px;
+    color: var(--ink);
+    font-weight: 620;
+    line-height: 1.15;
+    text-align: center;
+    text-decoration: none;
+    background: rgb(from var(--haze) r g b / 0.5);
+    transition:
+      background-color 0.15s,
+      border-color 0.15s,
+      transform 0.1s;
+  }
+  .btn:hover:not(:disabled) {
+    border-color: var(--ink);
+  }
+  .btn:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+  .btn:disabled {
+    opacity: 0.55;
+  }
+  .btn-main {
+    border-color: var(--main);
+    background: var(--main);
+    color: var(--main-ink);
+  }
+  .btn-main:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--main) 86%, white);
+    border-color: color-mix(in oklab, var(--main) 86%, white);
+  }
+  .btn-go {
+    border-color: #1c7a49;
+    background: #1c7a49;
+    color: #fff;
+  }
+  .btn-go:hover:not(:disabled) {
+    background: #17683e;
+    border-color: #17683e;
+  }
+  .btn-stop {
+    border-color: #b3322a;
+    background: #b3322a;
+    color: #fff;
+  }
+  .btn-stop:hover:not(:disabled) {
+    background: #982a23;
+    border-color: #982a23;
+  }
+  .btn-small {
+    min-height: 2.5rem;
+    padding: 0.3rem 0.85rem 0.35rem;
+    border-width: 1.5px;
+    border-radius: 8px;
+    font-size: 0.94rem;
+  }
+  .link {
+    color: var(--ink);
+    font-weight: 620;
+    text-decoration: underline;
+    text-decoration-color: var(--lamp);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.28em;
+  }
+  .link:hover {
+    color: var(--lamp);
+  }
+  .field {
+    width: 100%;
+    min-height: 3rem;
+    padding: 0.4rem 0.9rem;
+    border: 1.5px solid var(--edge);
+    border-radius: 10px;
+    background: var(--panel);
+    color: var(--ink);
+  }
+  .field::placeholder {
+    color: var(--soft);
+    opacity: 1;
+  }
+  input[type="checkbox"] {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex: none;
+    accent-color: var(--main);
+  }
+
+  /* ---- Header ---- */
+  .top {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.9rem 1rem 0;
+  }
+  .top a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    padding: 0 0.75rem;
+    border-radius: 8px;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .top nav a:hover {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.4em;
+  }
+  .top nav a[aria-current] {
+    font-weight: 680;
+    text-decoration: underline;
+    text-decoration-color: var(--lamp);
+    text-decoration-thickness: 3px;
+    text-underline-offset: 0.4em;
+  }
+  .round {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    flex: none;
+    border-radius: 50%;
+  }
+  /* The film keeps its own hours. */
+  :root:has([data-hour]) .theme {
+    display: none;
+  }
+  .round:hover {
+    background: rgb(from var(--edge) r g b / 0.3);
+  }
+  #menu {
+    position: fixed;
+    inset: 0 0 auto;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0.9rem 1rem 1.5rem;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--ink);
+  }
+  #menu a {
+    display: block;
+    padding: 0.8rem 0.75rem;
+    color: var(--ink);
+    font-size: 1.5rem;
+    font-weight: 620;
+    text-decoration: none;
+  }
+  #menu a[aria-current] {
+    color: var(--lamp);
+  }
+  #menu::backdrop {
+    background: rgb(4 9 17 / 0.5);
+  }
+
+  /* ---- A page with the scene on one side and a sheet on the other ---- */
+  .stage {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+  }
+  .side {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+    min-height: 52svh;
+    padding: 4.4rem 1.25rem 0;
+    background: linear-gradient(
+      rgb(from var(--haze) r g b / 0.86),
+      rgb(from var(--haze) r g b / 0.5) 45%,
+      transparent 80%
+    );
+  }
+  .side h1 {
+    max-width: 15em;
+    font-size: clamp(2.1rem, 9vw, 2.9rem);
+  }
+  /* On a short screen the view closes up first, so the button you need stays in reach. */
+  .side .view {
+    flex: 1;
+    min-height: clamp(4.5rem, 100svh - 34rem, 9.5rem);
+  }
+  /* A technician's phone has no header, and its buttons must fit under the house. */
+  .join .side {
+    min-height: 40svh;
+    padding-top: max(1.5rem, env(safe-area-inset-top));
+  }
+  .sheet {
+    position: relative;
+    z-index: 2;
+    padding: 1.5rem 1.25rem max(1.5rem, env(safe-area-inset-bottom));
+    border-radius: 20px 20px 0 0;
+    background: var(--panel);
+    color: var(--ink);
+  }
+  .stage[data-wide="true"] .side {
+    min-height: 52svh;
+  }
+
+  @media (min-width: 68.75rem) {
+    .top {
+      right: auto;
+      padding: 1rem 1.25rem 0;
+    }
+    .top[data-stay="true"] {
+      position: fixed;
+    }
+    .stage {
+      --sheet: 25.5rem;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) var(--sheet);
+      align-items: start;
+    }
+    .stage[data-wide="true"] {
+      --sheet: min(46rem, 54vw);
+    }
+    .side,
+    .stage[data-wide="true"] .side {
+      position: sticky;
+      top: 0;
+      height: 100dvh;
+      min-height: 34rem;
+      padding: 6.2rem 2.5rem 0 2rem;
+      background: none;
+    }
+    /* The haze behind the words runs on under the sheet. Ending it at the column would leave a seam in the picture. */
+    .side::before {
+      content: "";
+      position: absolute;
+      inset: 0 calc(-1 * var(--sheet)) 0 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        linear-gradient(rgb(from var(--haze) r g b / 0.7) 5rem, rgb(from var(--haze) r g b / 0) 17rem),
+        linear-gradient(
+          100deg,
+          rgb(from var(--haze) r g b / 0.84),
+          rgb(from var(--haze) r g b / 0.56) 26rem,
+          rgb(from var(--haze) r g b / 0) 46rem
+        );
+    }
+    .side h1 {
+      font-size: clamp(2.6rem, 3.9vw, 4rem);
+    }
+    .sheet {
+      margin: 1rem 1rem 1rem 0;
+      padding: 1.6rem;
+      border-radius: 20px;
+    }
+    .stage[data-wide="true"] .sheet {
+      min-height: calc(100dvh - 2rem);
+      padding: 2.2rem 2.4rem 2.6rem;
+    }
+  }
+
+  .stage .sheet {
+    animation: arrive 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  @keyframes arrive {
+    from {
+      transform: translateY(28px);
+    }
+  }
+  @media (min-width: 68.75rem) {
+    @keyframes arrive {
+      from {
+        transform: translateX(40px);
+      }
+    }
+  }
+
+  /* ---- Subtitles ---- */
+  .subtitles {
+    position: relative;
+    margin: -5rem -1.25rem 0;
+    padding: 2.5rem 1.25rem 1rem;
+    isolation: isolate;
+  }
+  .subtitles::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(transparent, rgb(from var(--haze) r g b / 0.84) 2.5rem);
+  }
+  /* The height is fixed, so the sheet below stays put while people talk. */
+  .transcript {
+    height: clamp(4rem, 100svh - 35rem, 6.6rem);
+    align-content: safe end;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    font-size: 1.16rem;
+    line-height: 1.36;
+    text-align: center;
+    mask-image: linear-gradient(transparent, #000 2.2rem);
+  }
+  .transcript p {
+    max-width: 38em;
+    margin: 0 auto;
+    padding: 0.2rem 0;
+    color: var(--soft);
+  }
+  .transcript p:first-child {
+    padding-top: 1.6rem;
+  }
+  .transcript p:last-child {
+    color: var(--ink);
+  }
+  .transcript b {
+    margin-right: 0.3em;
+    font-weight: 680;
+  }
+  .transcript [data-nora] span {
+    font-style: italic;
+  }
+  .transcript [data-step] {
+    font-size: 1rem;
+  }
+  .subtitles[data-open="true"] {
+    padding-bottom: 1rem;
+  }
+  .subtitles[data-open="true"]::before {
+    background: rgb(from var(--haze) r g b / 0.94);
+  }
+  .subtitles[data-open="true"] .transcript {
+    height: auto;
+    max-height: 52vh;
+    scrollbar-width: thin;
+    text-align: left;
+    mask-image: none;
+  }
+  .subtitles[data-open="true"] .transcript p {
+    color: var(--ink);
+  }
+  .word,
+  .fact {
+    animation: word 0.35s both;
+  }
+  @keyframes word {
+    from {
+      opacity: 0;
+    }
+  }
+  /* A clip sets --said from its audio, and each word appears when its moment has passed. */
+  .spoken .word {
+    animation: none;
+    opacity: clamp(0, (var(--said, 0) - var(--at)) * 30 + 0.5, 1);
+  }
+  @media (min-width: 68.75rem) {
+    .subtitles {
+      margin: -4rem -2.5rem 0 -2rem;
+      padding: 4rem 2.5rem 1.6rem;
+    }
+    .subtitles::before {
+      right: calc(-1 * var(--sheet));
+    }
+    .transcript {
+      height: auto;
+      max-height: 10.4rem;
+      font-size: clamp(1.3rem, 1.75vw, 1.7rem);
+    }
+    .transcript p {
+      max-width: 27em;
+    }
+    .transcript [data-step] {
+      font-size: 1.1rem;
+    }
+    .subtitles[data-open="true"] .transcript {
+      font-size: 1.1rem;
+    }
+  }
+
+  /* ---- The phone you are holding ---- */
+  .handset {
+    display: flex;
+    flex-direction: column;
+    padding: 1.25rem 1.1rem 1.4rem;
+    border-radius: 28px;
+    background: #070d16;
+    color: var(--ink);
+    text-align: center;
+  }
+  .face {
+    display: grid;
+    place-items: center;
+    width: 5.25rem;
+    height: 5.25rem;
+    margin: 0.9rem auto 0.8rem;
+    border-radius: 50%;
+    background: #17263a;
+  }
+  .handset:not([data-phone="ringing"]) .face {
+    display: none;
+  }
+  .handset[data-phone="ringing"] {
+    animation: buzz 1.5s linear infinite;
+  }
+  .handset[data-phone="ringing"] .face {
+    animation: ringing 1.5s ease-out infinite;
+  }
+  @keyframes buzz {
+    0%,
+    40%,
+    100% {
+      transform: none;
+    }
+    5%,
+    15%,
+    25%,
+    35% {
+      transform: translateX(-2px) rotate(-0.5deg);
+    }
+    10%,
+    20%,
+    30% {
+      transform: translateX(2px) rotate(0.5deg);
+    }
+  }
+  @keyframes ringing {
+    from {
+      box-shadow: 0 0 0 0 rgb(from var(--lamp) r g b / 0.5);
+    }
+    70%,
+    to {
+      box-shadow: 0 0 0 1.5rem rgb(from var(--lamp) r g b / 0);
+    }
+  }
+  .dials {
+    display: flex;
+    justify-content: space-evenly;
+    gap: 0.75rem;
+    margin-top: auto;
+    padding-top: 1.5rem;
+  }
+  .dial {
+    display: grid;
+    justify-items: center;
+    gap: 0.5rem;
+    min-width: 4.5rem;
+    color: var(--ink);
+    font-weight: 560;
+    line-height: 1.1;
+  }
+  .dial > span {
+    display: grid;
+    place-items: center;
+    width: 4.25rem;
+    height: 4.25rem;
+    border-radius: 50%;
+    background: #1d2d42;
+    color: #fff;
+    transition: background-color 0.15s;
+  }
+  .dial:hover > span {
+    background: #2a3d57;
+  }
+  .dial[aria-pressed="true"] > span,
+  .dial[aria-expanded="true"] > span {
+    background: #fff;
+    color: #070d16;
+  }
+  .dial-go > span {
+    background: #1c7a49;
+  }
+  .dial-go:hover > span {
+    background: #17683e;
+  }
+  .dial-stop > span {
+    background: #b3322a;
+  }
+  .dial-stop:hover > span {
+    background: #982a23;
+  }
+  @media (max-width: 68.74rem) {
+    /* Under the scene a ringing phone is a banner. On a technician's own phone it fills the page. */
+    .stage:not(.join) .handset[data-phone="ringing"] {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      column-gap: 1rem;
+      text-align: left;
+    }
+    .stage:not(.join) .handset[data-phone="ringing"] > * {
+      grid-column: 2;
+    }
+    .stage:not(.join) .handset[data-phone="ringing"] .face {
+      grid-area: 1 / 1 / span 3;
+      width: 3.75rem;
+      height: 3.75rem;
+      margin: 0;
+      align-self: center;
+    }
+    .stage:not(.join) .handset[data-phone="ringing"] .dials {
+      grid-column: 1 / -1;
+      padding-top: 1.2rem;
+    }
+  }
+  /* On a phone that plays a technician, the page itself is the phone. */
+  .join .handset {
+    padding: 0;
+    border-radius: 0;
+    background: none;
+  }
+  @media (min-width: 68.75rem) {
+    .handset {
+      position: relative;
+      min-height: 33rem;
+      margin: 0 0.4rem;
+      padding: 3.4rem 1.35rem 1.7rem;
+      border-radius: 46px;
+      box-shadow:
+        0 0 0 2px #3a4d66,
+        0 0 0 9px #03060b,
+        0 0 0 10px #2b3b50,
+        0 22px 50px 8px rgb(0 0 0 / 0.45);
+    }
+    .handset:not([data-phone="ringing"]) .face {
+      display: grid;
+    }
+    /* The keypad takes the place of the face, so all of it fits on a laptop. */
+    .handset:has(.keys) .face {
+      display: none;
+    }
+    .handset::before {
+      content: "";
+      position: absolute;
+      top: 1.1rem;
+      left: 50%;
+      width: 5.4rem;
+      height: 1.3rem;
+      margin-left: -2.7rem;
+      border-radius: 1rem;
+      background: #000;
+    }
+  }
+  .keys {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.5rem;
+  }
+  .keys button {
+    min-height: 3.4rem;
+    border-radius: 10px;
+    background: var(--well);
+    color: var(--ink);
+    font-size: 1.5rem;
+    font-weight: 560;
+    transition: background-color 0.12s;
+  }
+  .keys button:hover {
+    background: color-mix(in oklab, var(--well) 80%, var(--edge));
+  }
+  .keys button:active {
+    background: var(--main);
+    color: var(--main-ink);
+  }
+  .keys [data-hint="true"] {
+    box-shadow: inset 0 0 0 3px var(--lamp);
+  }
+  .qr {
+    display: block;
+    width: min(100%, max(15rem, 100svh - 26rem));
+    margin-inline: auto;
+    border-radius: 12px;
+    background: #fff;
+  }
+
+  /* ---- Landing ---- */
+  .words {
+    position: relative;
+    width: 100%;
+    padding: 6rem 1.25rem 3rem;
+  }
+  /* Haze behind the words only, so the text stays readable over any part of the city. */
+  .words::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(rgb(from var(--haze) r g b / 0), rgb(from var(--haze) r g b / 0.9) 6rem);
+  }
+  .words h2 {
+    font-size: clamp(2.3rem, 9.5vw, 3rem);
+  }
+  .beat {
+    display: flex;
+    align-items: flex-end;
+    min-height: 130svh;
+  }
+  .hero {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 100svh;
+  }
+  .hero h1 {
+    font-size: clamp(2.7rem, 11.6vw, 3.7rem);
+    font-weight: 740;
+    letter-spacing: -0.03em;
+    line-height: 0.98;
+  }
+  /* The gap that shows the building closes first when the screen is short, so the buttons stay in reach. */
+  .hero .words:first-child {
+    padding: 4.6rem 1.25rem clamp(0.5rem, 100svh - 41rem, 3.5rem);
+  }
+  .hero .words:first-child::before {
+    bottom: -2.5rem;
+    background: linear-gradient(
+      rgb(from var(--haze) r g b / 0.86) calc(100% - 6.5rem),
+      rgb(from var(--haze) r g b / 0)
+    );
+  }
+  .hero .words:last-child {
+    padding: clamp(1.5rem, 100svh - 41rem, 4rem) 1.25rem 1.5rem;
+  }
+  /* The list of calls stays put while the camera visits each house. */
+  .calls {
+    display: grid;
+  }
+  .calls > * {
+    grid-area: 1 / 1;
+  }
+  .calls > section {
+    position: sticky;
+    top: 0;
+    display: flex;
+    align-items: flex-end;
+    align-self: start;
+    height: 100svh;
+  }
+  .ahead {
+    position: fixed;
+    inset: 4.5rem 0 46svh;
+    pointer-events: none;
+  }
+  [data-at="hero"] .ahead {
+    inset: 43svh 0 27svh;
+  }
+  .number {
+    display: block;
+    color: var(--ink);
+    font-size: clamp(2.05rem, 9.6vw, 2.7rem);
+    font-variant-numeric: tabular-nums;
+    font-weight: 760;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+    white-space: nowrap;
+    text-decoration: none;
+  }
+  a.number:hover {
+    color: var(--lamp);
+  }
+  @media (min-width: 68.75rem) {
+    .words {
+      width: min(40rem, 45vw);
+      padding: 7rem 0 7rem 2rem;
+    }
+    .words::before,
+    .hero .words::before {
+      inset: -4rem -14rem -4rem 0;
+      background: linear-gradient(
+        90deg,
+        rgb(from var(--haze) r g b / 0.9),
+        rgb(from var(--haze) r g b / 0.84) 55%,
+        rgb(from var(--haze) r g b / 0.5) 78%,
+        rgb(from var(--haze) r g b / 0)
+      );
+      mask-image: linear-gradient(transparent, #000 11rem, #000 calc(100% - 11rem), transparent);
+    }
+    .words h2 {
+      font-size: clamp(2.9rem, 4.5vw, 4.7rem);
+    }
+    .beat {
+      align-items: center;
+      min-height: 150vh;
+    }
+    .calls > section {
+      align-items: center;
+    }
+    .hero {
+      justify-content: center;
+    }
+    .hero h1 {
+      max-width: 7.4em;
+      /* On a short laptop screen the title gives way, so the number and both buttons stay in view. */
+      font-size: clamp(3rem, min(7vw, (100svh - 27rem) / 2.95), 7.4rem);
+    }
+    .hero .words:first-child {
+      padding: 4rem 0 0 2rem;
+    }
+    .hero .words:first-child::before {
+      inset: -4rem -12rem -24rem 0;
+      background: linear-gradient(
+        90deg,
+        rgb(from var(--haze) r g b / 0.72),
+        rgb(from var(--haze) r g b / 0.5) 55%,
+        rgb(from var(--haze) r g b / 0)
+      );
+    }
+    .hero .words:last-child {
+      width: max-content;
+      max-width: 52vw;
+      padding: 2.4rem 0 1rem 2rem;
+    }
+    .hero .words:last-child::before {
+      display: none;
+    }
+    .ahead,
+    [data-at="hero"] .ahead {
+      inset: 3rem 1rem 1rem 43vw;
+    }
+    [data-at="hero"] .ahead {
+      left: 38vw;
+    }
+    .number {
+      font-size: clamp(2.9rem, 4.4vw, 4.6rem);
+    }
+  }
+
+  dialog.ask {
+    width: min(30rem, calc(100vw - 2rem));
+    margin: auto;
+    padding: 1.6rem;
+    border: 0;
+    border-radius: 20px;
+    background: var(--panel);
+    color: var(--ink);
+  }
+  dialog.ask::backdrop {
+    background: rgb(4 9 17 / 0.62);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .speaking .wave rect {
-    animation: none;
-  }
-}
-
-dialog.nj-dialog {
-  margin: auto;
-  padding: 0;
-  width: min(520px, calc(100vw - 24px));
-  max-height: calc(100dvh - 32px);
-  overflow-y: auto;
-  background: var(--surface);
-  color: var(--ink);
-  border: 1px solid var(--border-strong);
-  border-radius: 12px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.22);
-}
-
-dialog.nj-dialog::backdrop {
-  background: rgba(10, 12, 16, 0.55);
-}
-
-/* Stage: one quiet glow behind the phone, so the call is the only thing on screen. */
-.nj-stage {
-  background:
-    radial-gradient(60rem 36rem at 50% 38%, var(--stage-glow), transparent 70%),
-    var(--canvas);
-}
-
-:root {
-  --stage-glow: rgba(180, 83, 9, 0.07);
-}
-
-.dark {
-  --stage-glow: rgba(245, 158, 11, 0.09);
-}
-
-.nj-stage > header {
-  background: color-mix(in srgb, var(--canvas) 78%, transparent);
-  backdrop-filter: blur(10px);
-  border-color: transparent;
-}
-
-/* Motion only: fading opacity would briefly drop text contrast below AA. */
-@keyframes nj-enter {
-  from {
-    transform: translateY(8px);
-  }
-  to {
-    transform: none;
-  }
-}
-
-.nj-enter {
-  animation: nj-enter 0.35s ease-out both;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .nj-enter {
-    animation: none;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

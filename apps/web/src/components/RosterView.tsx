@@ -1,286 +1,226 @@
 'use client'
 
 import { useState } from 'react'
-import { Plus, RotateCcw, Trash2, Users } from 'lucide-react'
 import type { Staff } from '../../../../packages/dispatch/roster.ts'
 import { request, words } from '../lib/client-api.ts'
+import { useDark } from '../lib/theme.ts'
+import { castOf } from '../scene/direct.ts'
+import { useScene } from '../scene/Scene.tsx'
+import { people } from '../scene/store.ts'
 import { useDesk } from './DeskProvider.tsx'
+import { Pins, Stage } from './Stage.tsx'
 
-const ALL_SKILLS = ['plumbing', 'general', 'electrical', 'hvac', 'locksmith'] as const
-const STAFF_TIERS = ['primary', 'backup', 'vendor', 'manager', 'backup_manager'] as const
+const skillsList = ['plumbing', 'general', 'electrical', 'hvac', 'locksmith'] as const
+const tiers = ['primary', 'backup', 'vendor', 'manager', 'backup_manager'] as const
+const when: Record<(typeof tiers)[number], string> = {
+  primary: 'Called first',
+  backup: 'Called when the first doesn’t take it',
+  vendor: 'Outside company, called by the manager',
+  manager: 'Called when nobody on the team takes it',
+  backup_manager: 'Called when the manager doesn’t answer',
+}
+const core = new Set(['alex', 'priya', 'jordan', 'acme', 'dana', 'sam'])
 
 export function RosterView() {
   const { session, refreshSession } = useDesk()
   const [name, setName] = useState('')
-  const [tier, setTier] = useState<(typeof STAFF_TIERS)[number]>('backup')
+  const [tier, setTier] = useState<(typeof tiers)[number]>('backup')
   const [skills, setSkills] = useState<string[]>(['plumbing', 'general'])
   const [limit, setLimit] = useState(2)
   const [consent, setConsent] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const { data } = session!
+  const off = data.staff.filter((s) => data.dutyOverrides[s.id]?.onShift === false).map((s) => s.id)
+  useScene({ view: 'city', tod: useDark() ? 0 : 1, cast: castOf(undefined, off) })
 
-  if (!session) return null
-  const { data, config } = session
-  const coreIds = new Set(['alex', 'priya', 'jordan', 'acme', 'dana', 'sam'])
-
-  async function toggleShift(member: Staff, onShift: boolean) {
+  async function change(work: () => Promise<unknown>, done: string) {
     setBusy(true)
     setError('')
     setNotice('')
     try {
-      await request('roster', 'PATCH', { id: member.id, onShift })
+      await work()
       await refreshSession()
-      setNotice(member.name + (onShift ? ' marked on shift.' : ' marked off shift.'))
+      setNotice(done)
+      return true
     } catch (err) {
       setError((err as Error).message)
+      return false
     } finally {
       setBusy(false)
     }
   }
-
-  async function addMember(e: React.FormEvent) {
-    e.preventDefault()
-    if (!skills.length) {
-      setError('Select at least one skill.')
-      return
-    }
-    setBusy(true)
-    setError('')
-    setNotice('')
-    try {
-      await request('roster', 'POST', { name: name.trim(), tier, skills, limit, consent })
-      setName('')
-      await refreshSession()
-      setNotice('Added fictional technician to your sandbox dispatch queue.')
-    } catch (err) {
-      setError((err as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function removeMember(id?: string) {
-    setBusy(true)
-    setError('')
-    setNotice('')
-    try {
-      await request(id ? 'roster?id=' + encodeURIComponent(id) : 'roster', 'DELETE')
-      await refreshSession()
-      setNotice(id ? 'Removed custom technician.' : 'Reset roster to Harborview Lofts defaults.')
-    } catch (err) {
-      setError((err as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
+  const shift = (m: Staff, onShift: boolean) =>
+    change(
+      () => request('roster', 'PATCH', { id: m.id, onShift }),
+      m.name + (onShift ? ' is on shift.' : ' is off shift, so Nora won’t call.'),
+    )
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="m-0 text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-            {config.property} · {config.address} / On-Call Roster
-          </p>
-          <h1 className="m-0 mt-1 font-display text-2xl font-bold tracking-tight text-[var(--ink)]">
-            On-call team &amp; shift roster
-          </h1>
-          <p className="m-0 mt-1 text-sm text-[var(--ink-muted)]">
-            Changes here apply live to your isolated sandbox dispatch engine. No phone numbers are stored.
-          </p>
+    <>
+      <Pins
+        notes={Object.fromEntries(
+          people.map((p) => [
+            p,
+            off.includes(p) ? (['off', 'Off shift'] as const) : (['idle', 'On shift'] as const),
+          ]),
+        )}
+      />
+      <Stage
+        wide
+        title={<h1>Who gets woken up tonight.</h1>}
+        note="Nora calls in this order and skips anyone off shift. Changes count from the next call on."
+      >
+        <h2 className="text-[1.6rem]">On-call team</h2>
+        <div aria-live="polite" className="min-h-7">
+          {notice && (
+            <p role="status" className="font-[620] text-go">
+              {notice}
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="font-[620] text-stop">
+              {error}
+            </p>
+          )}
         </div>
-
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void removeMember()}
-          className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-hover)] disabled:opacity-50"
-        >
-          <RotateCcw size={13} aria-hidden="true" />
-          <span>Reset defaults</span>
-        </button>
-      </div>
-
-      {error && (
-        <p
-          role="alert"
-          className="m-0 rounded-lg border border-[var(--crimson-border)] bg-[var(--crimson-soft)] px-4 py-3 text-xs font-medium text-[var(--crimson)]"
-        >
-          {error}
-        </p>
-      )}
-      {notice && (
-        <p
-          role="status"
-          className="m-0 rounded-lg border border-[var(--emerald-border)] bg-[var(--emerald-soft)] px-4 py-3 text-xs font-medium text-[var(--emerald)]"
-        >
-          {notice}
-        </p>
-      )}
-
-      <section className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
-        <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-3">
-          <h2 className="m-0 flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
-            <Users size={15} className="text-[var(--accent)]" aria-hidden="true" />
-            <span>Active roster ({data.staff.length} members)</span>
-          </h2>
-        </div>
-
-        <div className="divide-y divide-[var(--border)]">
+        <ul className="divide-y divide-line">
           {data.staff.map((m) => {
-            const offShift = data.dutyOverrides[m.id]?.onShift === false
+            const on = !off.includes(m.id)
             return (
-              <div
-                key={m.id}
-                className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5"
-              >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <strong className="text-sm font-semibold text-[var(--ink)]">{m.name}</strong>
-                    <span className="rounded border border-[var(--border)] bg-[var(--slate-pill)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ink-muted)]">
-                      {words(m.tier)}
-                    </span>
-                    <span
-                      className={
-                        'rounded border px-2 py-0.5 text-[11px] font-semibold ' +
-                        (offShift
-                          ? 'border-[var(--crimson-border)] bg-[var(--crimson-soft)] text-[var(--crimson)]'
-                          : 'border-[var(--emerald-border)] bg-[var(--emerald-soft)] text-[var(--emerald)]')
-                      }
-                    >
-                      {offShift ? 'Off shift' : 'On shift'}
-                    </span>
-                  </div>
-                  <p className="m-0 text-xs text-[var(--ink-muted)]">
-                    Skills: {m.skills.join(', ')} · Max {m.limit} wake-ups/night · AI consent:{' '}
-                    {m.consent ? 'Enabled' : 'Disabled'}
-                  </p>
+              <li key={m.id} className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 py-3.5">
+                <div className="min-w-0">
+                  <b className="text-[1.15rem] font-[680]">{m.name}</b>
+                  <span className="block leading-snug">{when[m.tier]}</span>
+                  <span className="block text-[0.94rem] leading-snug text-soft">
+                    {words(m.skills.join(', '))}. Woken up {m.limit === 1 ? 'once' : m.limit + ' times'} a
+                    night at most.
+                    {!m.consent && ' Hasn’t agreed to AI calls.'}
+                  </span>
                 </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void toggleShift(m, offShift)}
-                    className="h-9 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-hover)] disabled:opacity-50"
-                  >
-                    {offShift ? 'Put on shift' : 'Set off shift'}
-                  </button>
-                  {!coreIds.has(m.id) && (
+                <div className="flex items-center gap-3">
+                  {!core.has(m.id) && (
                     <button
                       type="button"
+                      className="link text-[0.94rem]"
                       disabled={busy}
                       aria-label={'Remove ' + m.name}
-                      onClick={() => void removeMember(m.id)}
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[var(--crimson-border)] bg-[var(--surface)] text-[var(--crimson)] hover:bg-[var(--crimson-soft)] disabled:opacity-50"
+                      onClick={() =>
+                        void change(
+                          () => request('roster?id=' + encodeURIComponent(m.id), 'DELETE'),
+                          m.name + ' was removed.',
+                        )
+                      }
                     >
-                      <Trash2 size={14} aria-hidden="true" />
+                      Remove
                     </button>
                   )}
+                  <label className="flex min-h-11 items-center gap-2.5">
+                    <span>On shift</span>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      aria-checked={on}
+                      checked={on}
+                      disabled={busy}
+                      aria-label={m.name + ' on shift'}
+                      onChange={() => void shift(m, !on)}
+                    />
+                  </label>
                 </div>
-              </div>
+              </li>
             )
           })}
-        </div>
-      </section>
+        </ul>
+        <button
+          type="button"
+          className="btn btn-small mt-4"
+          disabled={busy}
+          onClick={() => void change(() => request('roster', 'DELETE'), 'Back to the original team.')}
+        >
+          Reset the team
+        </button>
 
-      <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-        <div className="mb-4 flex items-center gap-2 border-b border-[var(--border)] pb-3">
-          <Plus size={16} className="text-[var(--accent)]" aria-hidden="true" />
-          <h2 className="m-0 text-base font-semibold text-[var(--ink)]">Add fictional on-call technician</h2>
-        </div>
-
-        <form onSubmit={(e) => void addMember(e)} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <label htmlFor="tech-name" className="flex flex-col gap-1.5 text-xs font-semibold text-[var(--ink)]">
-            <span>Full name</span>
+        <form
+          className="mt-10 grid gap-5 border-t border-line pt-7 sm:grid-cols-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!skills.length) return setError('Pick at least one skill.')
+            void change(
+              () => request('roster', 'POST', { name: name.trim(), tier, skills, limit, consent }),
+              name.trim() + ' joined the team.',
+            ).then((ok) => ok && setName(''))
+          }}
+        >
+          <div className="sm:col-span-2">
+            <h2 className="text-[1.6rem]">Add a technician</h2>
+            <p className="mt-1 text-soft">Use a made-up name. No phone number is asked for or stored.</p>
+          </div>
+          <label className="grid gap-1.5">
+            <span>Name</span>
             <input
-              id="tech-name"
-              type="text"
+              className="field"
               required
               minLength={2}
               maxLength={60}
-              placeholder="Fictional technician name"
+              autoComplete="off"
+              placeholder="First and last name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="h-10 rounded-md border border-[var(--border-strong)] bg-[var(--canvas)] px-3 text-sm font-normal text-[var(--ink)]"
             />
           </label>
-
-          <label htmlFor="tech-tier" className="flex flex-col gap-1.5 text-xs font-semibold text-[var(--ink)]">
-            <span>Dispatch tier</span>
-            <select
-              id="tech-tier"
-              value={tier}
-              onChange={(e) => setTier(e.target.value as (typeof STAFF_TIERS)[number])}
-              className="h-10 rounded-md border border-[var(--border-strong)] bg-[var(--canvas)] px-3 text-sm font-normal text-[var(--ink)]"
-            >
-              {STAFF_TIERS.map((t) => (
+          <label className="grid gap-1.5">
+            <span>When Nora calls them</span>
+            <select className="field" value={tier} onChange={(e) => setTier(e.target.value as typeof tier)}>
+              {tiers.map((t) => (
                 <option key={t} value={t}>
-                  {words(t)}
+                  {when[t]}
                 </option>
               ))}
             </select>
           </label>
-
-          <fieldset className="m-0 border-0 p-0 sm:col-span-2">
-            <legend className="mb-2 text-xs font-semibold text-[var(--ink)]">Trade skills</legend>
-            <div className="flex flex-wrap gap-3">
-              {ALL_SKILLS.map((sk) => {
-                const checked = skills.includes(sk)
-                return (
-                  <label key={sk} className="inline-flex items-center gap-1.5 text-xs text-[var(--ink)]">
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={(e) =>
-                        setSkills((prev) =>
-                          e.target.checked ? [...prev, sk] : prev.filter((item) => item !== sk),
-                        )
-                      }
-                      className="h-4 w-4 accent-[var(--accent)]"
-                    />
-                    <span>{words(sk)}</span>
-                  </label>
-                )
-              })}
+          <fieldset className="sm:col-span-2">
+            <legend className="mb-2">What they can fix</legend>
+            <div className="flex flex-wrap gap-x-6 gap-y-3">
+              {skillsList.map((s) => (
+                <label key={s} className="flex items-center gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={skills.includes(s)}
+                    onChange={(e) =>
+                      setSkills((all) => (e.target.checked ? [...all, s] : all.filter((x) => x !== s)))
+                    }
+                  />
+                  {words(s)}
+                </label>
+              ))}
             </div>
           </fieldset>
-
-          <label htmlFor="tech-limit" className="flex flex-col gap-1.5 text-xs font-semibold text-[var(--ink)]">
-            <span>Nightly call limit</span>
+          <label className="grid gap-1.5">
+            <span>Calls per night, at most</span>
             <input
-              id="tech-limit"
+              className="field"
               type="number"
               min={1}
               max={20}
               value={limit}
               onChange={(e) => setLimit(Number(e.target.value) || 2)}
-              className="num h-10 rounded-md border border-[var(--border-strong)] bg-[var(--canvas)] px-3 text-sm font-normal text-[var(--ink)]"
             />
           </label>
-
-          <label className="flex items-center gap-2 pt-5 text-xs text-[var(--ink)]">
-            <input
-              type="checkbox"
-              checked={consent}
-              onChange={(e) => setConsent(e.target.checked)}
-              className="h-4 w-4 accent-[var(--accent)]"
-            />
-            <span>Pre-authorized for simulated AI job calls</span>
+          <label className="flex items-center gap-2.5 sm:pt-7">
+            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+            Agreed to be called by an AI
           </label>
-
-          <div className="sm:col-span-2">
-            <button
-              type="submit"
-              disabled={busy || !name.trim()}
-              className="inline-flex h-10 items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] disabled:opacity-50"
-            >
-              <Plus size={14} aria-hidden="true" />
-              <span>Add technician</span>
-            </button>
-          </div>
+          <button
+            type="submit"
+            className="btn btn-main sm:justify-self-start"
+            disabled={busy || !name.trim()}
+          >
+            Add technician
+          </button>
         </form>
-      </section>
-    </div>
+      </Stage>
+    </>
   )
 }

@@ -15,6 +15,7 @@
     ]
   },
   "formatter": { "enabled": true, "indentStyle": "space", "lineWidth": 110 },
+  "css": { "parser": { "tailwindDirectives": true } },
   "javascript": { "formatter": { "quoteStyle": "single", "semicolons": "asNeeded" } },
   "linter": { "enabled": true, "rules": { "preset": "recommended" } }
 }

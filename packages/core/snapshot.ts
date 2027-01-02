@@ -3,15 +3,17 @@ import { roster, type Staff } from '../dispatch/roster.ts'
 import type { DutyOverride, Store } from '../db/interface.ts'
 import type { Intake } from './intake.ts'
 import { handoff } from './brief.ts'
+import { isLive } from './devices.ts'
 
 export async function snapshot(s: Store, scope: string) {
-  const [tickets, events, row, calls, inProgressData, linked] = await Promise.all([
+  const [tickets, events, row, calls, inProgressData, linked, devices] = await Promise.all([
     s.tickets(scope).then((list) => list.map(({ sourceCall: _, ...t }) => t)),
     s.events(scope),
     s.scope(scope),
     s.listCallsForSnapshot(scope),
     s.getActiveInboundData(scope),
     s.hasLinkedPhone(scope),
+    s.listDevices(scope),
   ])
   const draft = (row?.draft as Intake | null) ?? null
   const { summary: brief, lines } = handoff(tickets)
@@ -28,6 +30,7 @@ export async function snapshot(s: Store, scope: string) {
     summary: summary(tickets),
     staff: (row?.custom_staff as Staff[] | null) ?? roster.staff,
     dutyOverrides: (row?.duty_overrides as Record<string, DutyOverride> | null) ?? {},
+    devices: devices.map((d) => ({ staff: d.staff, joined: !!d.target, live: isLive(d, s.clock()) })),
   }
 }
 

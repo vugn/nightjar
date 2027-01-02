@@ -10,7 +10,6 @@ export type Config = {
   siteKey: string | null
   browser: boolean
   callbacks: boolean
-  judgeGate: boolean
   property: string
   address: string
   timezone: string
@@ -19,7 +18,7 @@ export type Config = {
 }
 
 export type Case = { ticket: Ticket; events: Audit[] }
-export type Session = { data: Snapshot; config: Config; samples: Record<Example, Case>; judgeUnlocked: boolean }
+export type Session = { data: Snapshot; config: Config; samples: Record<Example, Case> }
 export type Send = (action: Command) => Promise<{ data: Snapshot; id?: string }>
 
 export async function request<T>(path: string, method = 'GET', data?: unknown): Promise<T> {
@@ -57,26 +56,13 @@ const fmt = new Intl.DateTimeFormat('en-US', {
 
 export const clock = (at: number) => fmt.format(at)
 
+export const pretty = (phone: string) => phone.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '+1 ($1) $2-$3')
+
 export const words = (s: string) =>
   s
     .toLowerCase()
     .replaceAll('_', ' ')
-    .replace(/^./, (x) => x.toUpperCase())
-
-export function say(text: string, lang = 'en') {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
-  hush()
-  const line = new SpeechSynthesisUtterance(text)
-  line.lang = lang === 'es' ? 'es-US' : 'en-US'
-  line.rate = 1.03
-  window.speechSynthesis.speak(line)
-}
-
-export function hush() {
-  if (typeof window !== 'undefined') window.speechSynthesis?.cancel()
-}
-
-export type Chat = { name: string; text: string; time: number; lang?: string; historical?: boolean }
+    .replace(/\bhvac\b|^./g, (x) => x.toUpperCase())
 
 export const statusName: Record<string, string> = {
   DEFERRED_TO_MORNING: 'Morning queue',

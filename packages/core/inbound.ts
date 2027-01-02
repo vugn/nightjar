@@ -11,7 +11,7 @@ import { copy, type Copy } from '../scripts/index.ts'
 import { voiceOrigin } from './env.ts'
 import { goodbyeSpeech, sayOptions, speak, type SpeechCache } from './tts.ts'
 import { updateText } from './dispatch.ts'
-import type { Ticket } from '../dispatch/state.ts'
+import { active, type Ticket } from '../dispatch/state.ts'
 
 export const voice = () => new twilio.twiml.VoiceResponse()
 export const english = sayOptions('en')
@@ -42,6 +42,7 @@ export function holdLines(t: Ticket) {
   for (const a of t.attempts.filter((x) => x.round === t.round)) {
     const name = a.staff.name.split(' ')[0]
     lines.push(es ? 'Llamando a ' + name + '.' : 'Calling ' + name + '.')
+    if (a.answered) lines.push(es ? name + ' contestó. Un momento.' : name + ' picked up. One moment.')
     if (['RINGING', 'OFFERED', 'ACCEPTED', 'SUPERSEDED'].includes(a.status)) continue
     const declined = a.status === 'DECLINED' || a.status === 'OPT_OUT'
     lines.push(
@@ -196,7 +197,7 @@ export class Inbound {
     const es = t.language === 'es'
     const events = holdLines(t)
     const say = [prefix, ...events.slice(seen)].filter(Boolean)
-    const late = loop >= 30 || now - c.started >= (limits.callSeconds - 15) * 1000
+    const late = loop >= 90 || now - c.started >= (limits.callSeconds - 15) * 1000
     if (t.state !== 'DISPATCHING' || late) {
       say.push(
         t.state === 'EN_ROUTE'
@@ -207,6 +208,20 @@ export class Inbound {
         es ? 'Gracias por llamar. Adiós.' : 'Thanks for calling. Goodbye.',
       )
       return goodbyeSpeech(env, say.join(' '), t.language, now, this.speech)
+    }
+    // A person can take a while to answer. Dead air makes callers hang up.
+    const waiting = active(t)
+    if (!say.length && waiting && loop % 6 === 5) {
+      const name = waiting.staff.name.split(' ')[0]
+      say.push(
+        waiting.answered
+          ? es
+            ? 'Sigo hablando con ' + name + '.'
+            : 'I’m still with ' + name + '.'
+          : es
+            ? 'Sigo llamando a ' + name + '.'
+            : 'Still calling ' + name + '.',
+      )
     }
     const r = voice()
     if (say.length) await speak(r, env, say.join(' '), t.language, now, this.speech)

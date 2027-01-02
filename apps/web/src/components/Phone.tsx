@@ -1,10 +1,10 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
-import { Grid2X2, Mic, MicOff, Phone, PhoneOff } from 'lucide-react'
 import type { Call, Device as TwilioDevice } from '@twilio/voice-sdk'
-import { request } from '../lib/client-api.ts'
+import { useEffect, useRef, useState } from 'react'
 import type { Role } from '../../../../packages/core/calls.ts'
+import { request } from '../lib/client-api.ts'
+import { voiceSdk } from '../lib/useDevice.ts'
 
 type Turnstile = {
   render: (
@@ -103,15 +103,11 @@ export function Verification({
     <>
       <div ref={element} />
       {error && (
-        <div className="rounded-md border border-[var(--crimson-border)] bg-[var(--crimson-soft)] p-3 text-sm">
-          <p role="alert" className="m-0 font-medium text-[var(--crimson)]">
+        <div>
+          <p role="alert" className="font-[620] text-stop">
             Verification unavailable. You can still use the simulation.
           </p>
-          <button
-            type="button"
-            className="mt-2 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-hover)]"
-            onClick={() => setError(false)}
-          >
+          <button type="button" className="btn btn-small mt-3" onClick={() => setError(false)}>
             Retry verification
           </button>
         </div>
@@ -127,7 +123,6 @@ export function usePhone(leg?: string) {
   const [phase, setPhase] = useState<'offline' | 'connecting' | 'ready' | 'ringing' | 'active'>('offline')
   const [error, setError] = useState('')
   const [muted, setMuted] = useState(false)
-  const [dial, setDial] = useState(false)
 
   const close = () => {
     generation.current++
@@ -136,7 +131,6 @@ export function usePhone(leg?: string) {
     line.current = null
     prev?.destroy()
     setPhase('offline')
-    setDial(false)
     setMuted(false)
   }
 
@@ -159,8 +153,7 @@ export function usePhone(leg?: string) {
         'POST',
         { proof, tech },
       )
-      const override = (window as Window & { __nightjarVoiceSdk?: { Device: typeof TwilioDevice } }).__nightjarVoiceSdk
-      const { Device } = override ?? (await import('@twilio/voice-sdk'))
+      const { Device } = await voiceSdk()
       if (version !== generation.current) return
       const d = new Device(token, { logLevel: 'error', tokenRefreshMs: 60000 })
       device.current = d
@@ -181,7 +174,6 @@ export function usePhone(leg?: string) {
           }
           line.current = null
           setPhase('ready')
-          setDial(false)
           setMuted(false)
         }
         c.on('accept', () => {
@@ -232,92 +224,6 @@ export function usePhone(leg?: string) {
     }
   }
 
-  const roleTitle =
-    leg === 'tech'
-      ? 'Job offer for Jordan'
-      : leg === 'callback'
-        ? 'Resident update'
-        : leg === 'arrival'
-          ? 'Arrival check'
-          : undefined
-
-  const bar =
-    phase === 'offline' ? null : (
-      <section
-        className="phonebar mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-4 py-3 text-sm"
-        aria-live="polite"
-      >
-        <span className="inline-block h-2 w-2 rounded-full bg-[var(--accent)]" aria-hidden="true" />
-        <b className="mr-auto font-semibold text-[var(--ink)]">
-          {phase === 'connecting'
-            ? 'Connecting to Twilio…'
-            : phase === 'ready'
-              ? 'Ready for return calls'
-              : phase === 'ringing'
-                ? (roleTitle ?? 'Incoming demo call')
-                : (roleTitle ?? 'Connected to Nightjar')}
-        </b>
-        {phase === 'ringing' && (
-          <button
-            type="button"
-            className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
-            onClick={() => line.current?.accept()}
-          >
-            <Phone size={14} aria-hidden="true" />
-            Answer
-          </button>
-        )}
-        {phase === 'active' && (
-          <>
-            <button
-              type="button"
-              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface-hover)]"
-              onClick={() => {
-                line.current?.mute(!muted)
-                setMuted(!muted)
-              }}
-            >
-              {muted ? <MicOff size={14} aria-hidden="true" /> : <Mic size={14} aria-hidden="true" />}
-              {muted ? 'Unmute' : 'Mute'}
-            </button>
-            <button
-              type="button"
-              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface-hover)]"
-              aria-expanded={dial}
-              onClick={() => setDial(!dial)}
-            >
-              <Grid2X2 size={14} aria-hidden="true" />
-              Keypad
-            </button>
-          </>
-        )}
-        <button
-          type="button"
-          className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface-hover)]"
-          onClick={() =>
-            phase === 'ringing' ? line.current?.reject() : line.current ? line.current.disconnect() : close()
-          }
-        >
-          <PhoneOff size={14} aria-hidden="true" />
-          {phase === 'ringing' ? 'Decline' : phase === 'active' ? 'Hang up' : 'Disconnect'}
-        </button>
-        {dial && (
-          <div className="digits grid w-full grid-cols-6 gap-1.5 pt-1 sm:grid-cols-12">
-            {'123456789*0#'.split('').map((d) => (
-              <button
-                type="button"
-                key={d}
-                className="num rounded border border-[var(--border-strong)] bg-[var(--surface)] py-2 text-sm font-semibold text-[var(--ink)] hover:bg-[var(--surface-hover)]"
-                onClick={() => line.current?.sendDigits(d)}
-              >
-                {d}
-              </button>
-            ))}
-          </div>
-        )}
-      </section>
-    )
-
   const accept = () => line.current?.accept()
   const reject = () => {
     if (phase === 'ringing') line.current?.reject()
@@ -341,7 +247,6 @@ export function usePhone(leg?: string) {
     muted,
     close,
     error,
-    bar,
     accept,
     reject,
     disconnect,

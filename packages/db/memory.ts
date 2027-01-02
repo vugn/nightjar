@@ -7,6 +7,7 @@ import {
   type CallRecord,
   type CallRole,
   type CallerIdentity,
+  type Device,
   type DutyOverride,
   type Job,
   type JobType,
@@ -24,6 +25,7 @@ export class MemoryStore implements Store {
   private readonly jobsMap = new Map<number, Job>()
   private readonly callsMap = new Map<string, CallRecord>()
   private readonly phoneLinks = new Map<string, { scope: string; secret: string | null; expires: number; sid: string | null }>()
+  private readonly devices = new Map<string, Device & { secret: string }>()
   private readonly callerRoles = new Map<string, CallerIdentity>()
   private readonly metrics = new Map<string, { first_audio_ms: number | null; fallback: string | null; turns: number }>()
   private readonly receiptsMap = new Map<string, unknown>()
@@ -162,6 +164,7 @@ export class MemoryStore implements Store {
       }
     }
     this.phoneLinks.delete(id)
+    for (const [key, d] of this.devices) if (d.scope === id) this.devices.delete(key)
     for (const key of this.receiptsMap.keys()) {
       if (key.startsWith(id + '\0')) this.receiptsMap.delete(key)
     }
@@ -576,6 +579,36 @@ export class MemoryStore implements Store {
 
   async deletePhoneLink(scope: string) {
     this.phoneLinks.delete(scope)
+  }
+
+  async inviteDevice(scope: string, staff: string, secret: string) {
+    this.devices.set(scope + '\0' + staff, { scope, staff, secret, target: null, seen: 0 })
+  }
+
+  async findDevice(secret: string) {
+    for (const { secret: own, ...d } of this.devices.values()) if (own === secret) return d
+    return undefined
+  }
+
+  async listDevices(scope: string) {
+    return [...this.devices.values()].filter((d) => d.scope === scope).map(({ secret: _, ...d }) => d)
+  }
+
+  async updateDevice(scope: string, staff: string, patch: { target?: string; seen?: number }) {
+    const d = this.devices.get(scope + '\0' + staff)
+    if (d) Object.assign(d, patch)
+  }
+
+  async removeDevice(scope: string, staff: string) {
+    this.devices.delete(scope + '\0' + staff)
+  }
+
+  async moveDevices(from: string, to: string) {
+    for (const [key, d] of this.devices) {
+      if (d.scope !== from) continue
+      this.devices.delete(key)
+      this.devices.set(to + '\0' + d.staff, { ...d, scope: to })
+    }
   }
 
   async insertCallerRole(sid: string, peer: string | null, role: CallRole) {

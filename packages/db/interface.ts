@@ -75,6 +75,9 @@ export type CallerIdentity = {
   next_role: CallRole | null
 }
 
+/** A phone or browser that rings for one team member in one session. */
+export type Device = { scope: string; staff: string; target: string | null; seen: number }
+
 export interface Store {
   clock: () => number
   migrate(): Promise<void>
@@ -167,6 +170,14 @@ export interface Store {
   hasLinkedPhone(scope: string): Promise<boolean>
   consumePhoneLink(scope: string, sid?: string): Promise<void>
   deletePhoneLink(scope: string): Promise<void>
+
+  /** Replaces any earlier invitation for the same person, which ends that device's access. */
+  inviteDevice(scope: string, staff: string, secret: string): Promise<void>
+  findDevice(secret: string): Promise<Device | undefined>
+  listDevices(scope: string): Promise<Device[]>
+  updateDevice(scope: string, staff: string, patch: { target?: string; seen?: number }): Promise<void>
+  removeDevice(scope: string, staff: string): Promise<void>
+  moveDevices(from: string, to: string): Promise<void>
 
   insertCallerRole(sid: string, peer: string | null, role: CallRole): Promise<void>
   getCallerRole(sid: string): Promise<CallerIdentity | undefined>

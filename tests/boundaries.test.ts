@@ -32,8 +32,8 @@ let replayRoute: typeof import('../apps/web/src/app/api/replay/[id]/route.ts')
 let eventsRoute: typeof import('../apps/web/src/app/api/events/route.ts')
 let browserRoute: typeof import('../apps/web/src/app/api/browser/route.ts')
 let healthRoute: typeof import('../apps/web/src/app/health/route.ts')
-let accessRoute: typeof import('../apps/web/src/app/api/access/route.ts')
-let pairRoute: typeof import('../apps/web/src/app/api/pair/route.ts')
+let devicesRoute: typeof import('../apps/web/src/app/api/devices/route.ts')
+let joinRoute: typeof import('../apps/web/src/app/api/join/[key]/route.ts')
 let rosterRoute: typeof import('../apps/web/src/app/api/roster/route.ts')
 
 beforeAll(async () => {
@@ -50,8 +50,8 @@ beforeAll(async () => {
   eventsRoute = await import('../apps/web/src/app/api/events/route.ts')
   browserRoute = await import('../apps/web/src/app/api/browser/route.ts')
   healthRoute = await import('../apps/web/src/app/health/route.ts')
-  accessRoute = await import('../apps/web/src/app/api/access/route.ts')
-  pairRoute = await import('../apps/web/src/app/api/pair/route.ts')
+  devicesRoute = await import('../apps/web/src/app/api/devices/route.ts')
+  joinRoute = await import('../apps/web/src/app/api/join/[key]/route.ts')
   rosterRoute = await import('../apps/web/src/app/api/roster/route.ts')
 })
 
@@ -556,7 +556,7 @@ it('uses the persisted offer deadline even when a late response beats the worker
   }
 })
 
-it('isolates editable per-sandbox roster changes and protects paid calling with a private judge code', async () => {
+it('isolates editable per-sandbox roster changes', async () => {
   const [guestA, guestB] = await Promise.all([createWebSession(), createWebSession()])
   const addRes = await rosterRoute.POST(
     new NextRequest('http://localhost:80/api/roster', {
@@ -613,104 +613,77 @@ it('isolates editable per-sandbox roster changes and protects paid calling with 
   )
   expect(resetRes.status).toBe(200)
   expect((await resetRes.json()).staff.some((s: { name: string }) => s.name === 'Samir Patel')).toBe(false)
+})
 
-  // Private Judge Access Code gate
-  const prevCode = webRuntime.env.JUDGE_ACCESS_CODE
-  webRuntime.env.JUDGE_ACCESS_CODE = 'TEST-JUDGE-42'
+it('lets a second phone join one role through its link without touching the session behind it', async () => {
+  const headers = { 'x-nightjar': '1', origin: 'http://localhost:80', host: 'localhost:80' }
+  const host = await createWebSession()
+  const invite = (cookie: string, staff: string) =>
+    devicesRoute.POST(
+      new NextRequest('http://localhost:80/api/devices', {
+        method: 'POST',
+        headers: { ...headers, cookie },
+        body: JSON.stringify({ staff }),
+      }),
+    )
+  const join = (key: string, body: object, extra = {}) =>
+    joinRoute.POST(
+      new NextRequest('http://localhost:80/api/join/' + key, {
+        method: 'POST',
+        headers: { ...headers, ...extra },
+        body: JSON.stringify(body),
+      }),
+      { params: Promise.resolve({ key }) },
+    )
+  const reset = (cookie: string, query = '') =>
+    sessionRoute.DELETE(
+      new NextRequest('http://localhost:80/api/session' + query, {
+        method: 'DELETE',
+        headers: { ...headers, cookie },
+      }),
+    )
+  const devices = async (cookie: string) => (await snapshot(webRuntime.store, scopeOf(cookie))).devices
+  expect((await invite(host, 'alex')).status).toBe(503)
+
+  const saved = { ...webRuntime.env }
+  Object.assign(webRuntime.env, {
+    VOICE_MODE: 'ivr',
+    TWILIO_ACCOUNT_SID: 'AC' + '1'.repeat(32),
+    TWILIO_AUTH_TOKEN: 'x'.repeat(32),
+    TWILIO_API_KEY: 'SK' + '1'.repeat(32),
+    TWILIO_API_SECRET: 'test',
+    TWILIO_TWIML_APP_SID: 'AP' + '1'.repeat(32),
+  })
   try {
-    const lockedSession = await (
-      await sessionRoute.GET(new NextRequest('http://localhost:80/api/session', { headers: { cookie: guestA } }))
-    ).json()
-    expect(lockedSession.config.judgeGate).toBe(true)
-    expect(lockedSession.judgeUnlocked).toBe(false)
-    expect(JSON.stringify(lockedSession)).not.toContain('TEST-JUDGE-42')
+    const res = await invite(host, 'alex')
+    expect(res.status).toBe(200)
+    const { key } = (await res.json()) as { key: string }
+    expect(await devices(host)).toEqual([{ staff: 'alex', joined: false, live: false }])
 
-    const deniedBrowser = await browserRoute.POST(
-      new NextRequest('http://localhost:80/api/browser', {
-        method: 'POST',
-        headers: { cookie: guestA, 'x-nightjar': '1', origin: 'http://localhost:80', host: 'localhost:80' },
-        body: JSON.stringify({ proof: 'x', tech: false }),
-      }),
-    )
-    expect(deniedBrowser.status).toBe(403)
+    expect((await join('f'.repeat(40), { ready: false })).status).toBe(410)
+    expect((await join(key, { ready: true }, { 'sec-fetch-site': 'cross-site' })).status).toBe(403)
+    // Opening the link does not make the role real. Only a registered phone does.
+    const opened = await (await join(key, { ready: true })).json()
+    expect(opened.view).toMatchObject({ staff: { name: 'Alex Park' }, phase: 'standby' })
+    expect((await devices(host))[0]!.live).toBe(false)
+    const ready = await (await join(key, { ready: false, token: true })).json()
+    expect(ready.token).toMatch(/^eyJ/)
+    await join(key, { ready: true })
+    expect(await devices(host)).toEqual([{ staff: 'alex', joined: true, live: true }])
+    expect(JSON.stringify([opened, ready])).not.toContain(scopeOf(host))
 
-    const deniedPair = await pairRoute.POST(
-      new NextRequest('http://localhost:80/api/pair', {
-        method: 'POST',
-        headers: { cookie: guestA, 'x-nightjar': '1', origin: 'http://localhost:80', host: 'localhost:80' },
-        body: JSON.stringify({ role: 'report' }),
-      }),
-    )
-    expect(deniedPair.status).toBe(403)
+    await webRuntime.desk.report(scopeOf(host), leak)
+    const kept = await reset(host, '?keep=team')
+    const next = 'nightjar=' + kept.cookies.get('nightjar')!.value
+    expect(scopeOf(next)).not.toBe(scopeOf(host))
+    expect(await webRuntime.store.scope(scopeOf(host))).toBeUndefined()
+    expect(await webRuntime.store.tickets(scopeOf(next))).toEqual([])
+    expect((await devices(next))[0]).toMatchObject({ staff: 'alex', live: true })
+    expect((await join(key, { ready: true })).status).toBe(200)
 
-    const wrongRes = await accessRoute.POST(
-      new NextRequest('http://localhost:80/api/access', {
-        method: 'POST',
-        headers: {
-          cookie: guestA,
-          'x-nightjar': '1',
-          origin: 'http://localhost:80',
-          host: 'localhost:80',
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ code: 'WRONG-CODE' }),
-      }),
-    )
-    expect(wrongRes.status).toBe(403)
-
-    const unlockRes = await accessRoute.POST(
-      new NextRequest('http://localhost:80/api/access', {
-        method: 'POST',
-        headers: {
-          cookie: guestA,
-          'x-nightjar': '1',
-          origin: 'http://localhost:80',
-          host: 'localhost:80',
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ code: 'TEST-JUDGE-42' }),
-      }),
-    )
-    expect(unlockRes.status).toBe(200)
-    const judgePair = unlockRes.cookies.get('nightjar_judge')?.value
-    expect(judgePair).toMatch(/^[a-f0-9]{64}$/)
-    const unlockedCookies = guestA + '; nightjar_judge=' + judgePair
-
-    const unlockedSession = await (
-      await sessionRoute.GET(new NextRequest('http://localhost:80/api/session', { headers: { cookie: unlockedCookies } }))
-    ).json()
-    expect(unlockedSession.judgeUnlocked).toBe(true)
-
-    // Unlocked sandbox reaches voice-offline 503 instead of 403 gate
-    const allowedBrowser = await browserRoute.POST(
-      new NextRequest('http://localhost:80/api/browser', {
-        method: 'POST',
-        headers: {
-          cookie: unlockedCookies,
-          'x-nightjar': '1',
-          origin: 'http://localhost:80',
-          host: 'localhost:80',
-        },
-        body: JSON.stringify({ proof: 'x', tech: false }),
-      }),
-    )
-    expect(allowedBrowser.status).toBe(503)
-
-    // Guest B cannot reuse Guest A's nightjar_judge token
-    const stolenToken = await browserRoute.POST(
-      new NextRequest('http://localhost:80/api/browser', {
-        method: 'POST',
-        headers: {
-          cookie: guestB + '; nightjar_judge=' + judgePair,
-          'x-nightjar': '1',
-          origin: 'http://localhost:80',
-          host: 'localhost:80',
-        },
-        body: JSON.stringify({ proof: 'x', tech: false }),
-      }),
-    )
-    expect(stolenToken.status).toBe(403)
+    expect((await reset(next)).cookies.get('nightjar')!.value).toBe('')
+    expect((await join(key, { ready: true })).status).toBe(410)
   } finally {
-    webRuntime.env.JUDGE_ACCESS_CODE = prevCode
+    Object.assign(webRuntime.env, saved)
   }
 })
