@@ -80,6 +80,7 @@ function useEngine(canvas: RefObject<HTMLCanvasElement | null>, setLive: (on: bo
     let last = 0
     let settled = 0
     let slow = 0
+    let crawl = 0
     let dpr = Math.min(window.devicePixelRatio || 1, 1.75)
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
     let shown: SceneState | undefined
@@ -120,6 +121,14 @@ function useEngine(canvas: RefObject<HTMLCanvasElement | null>, setLive: (on: bo
         dpr *= 0.78
         size()
       }
+      // Five seconds below 12 frames a second: the still pictures serve better, and calls keep their pace.
+      crawl = gap > 80 ? crawl + Math.min(gap, 1000) : 0
+      if (crawl > 5000) stills()
+    }
+    function stills() {
+      cancelAnimationFrame(frame)
+      for (const label of labels.values()) label.dataset.on = 'false'
+      setLive(false)
     }
     /** From above, only the houses and the names over them must clear the heading. The city may run on under the words. */
     function roomy([left, top, right, bottom]: Box): Box {
@@ -167,8 +176,7 @@ function useEngine(canvas: RefObject<HTMLCanvasElement | null>, setLive: (on: bo
     const calm = () => engine?.calm(reduced.matches)
     const lost = (e: Event) => {
       e.preventDefault()
-      cancelAnimationFrame(frame)
-      setLive(false)
+      stills()
     }
     window.addEventListener('pointermove', point, { passive: true })
     reduced.addEventListener('change', calm)

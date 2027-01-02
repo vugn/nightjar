@@ -202,3 +202,26 @@ test('a lost connection recovers, and every page fits and passes WCAG AA by nigh
   await page.getByRole('navigation', { name: 'Menu' }).getByRole('link', { name: 'Team' }).click()
   await expect(page.getByRole('heading', { name: 'Who gets woken up tonight.' })).toBeVisible()
 })
+
+test('a computer too slow for the 3D scene gets still pictures', async ({ page }) => {
+  await page.addInitScript(() => {
+    const next = window.requestAnimationFrame.bind(window)
+    window.requestAnimationFrame = (run) =>
+      next((t) => {
+        const from = performance.now()
+        while (document.querySelector('.scene[data-live=true]') && performance.now() - from < 120);
+        run(t)
+      })
+  })
+  await page.goto('/')
+  const scene = page.locator('.scene')
+  const live = await expect(scene)
+    .toHaveAttribute('data-live', 'true')
+    .then(
+      () => true,
+      () => false,
+    )
+  test.skip(!live, 'This browser has no 3D here')
+  await expect(scene).toHaveAttribute('data-live', 'false', { timeout: 15_000 })
+  await expect(page.locator('.scene .poster')).toBeVisible()
+})
