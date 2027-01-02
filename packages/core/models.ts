@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import OpenAI from 'openai'
 import { z } from 'zod'
 import {
@@ -183,13 +184,16 @@ export async function liveChannel(calls: Calls, sid: string, complete: () => voi
     checked = ''
   }
 
-  async function end(fallback?: string) {
+  async function end(fallback?: string, detail = '') {
     if (finished) return
     finished = true
     clearTimeout(timer)
     clearSync()
     discardInput()
-    if (fallback) await store.updateVoiceMetrics(sid, { fallback }).catch(() => {})
+    if (fallback) {
+      console.warn('GPT-Live ended', sid, fallback, detail)
+      await store.updateVoiceMetrics(sid, { fallback }).catch(() => {})
+    }
     complete()
   }
 
@@ -250,6 +254,14 @@ export async function liveChannel(calls: Calls, sid: string, complete: () => voi
         hazardTimer.unref()
         expectResponse(10000, 'turn_timeout')
       }
+      // An empty thought cancels the automatic "Mm-hmm" before every reply, which doubles lines and sounds impatient.
+      if (event.type === 'session.delegation.created')
+        this.modelSend(id, {
+          type: 'session.thinking.append',
+          event_id: 'quiet_' + randomUUID(),
+          delegation_id: null,
+          content: '',
+        })
       if (event.type === 'response.event') {
         const inner = event.event as
           | { type?: string; item?: { type?: string; status?: string; call_id?: string } }
@@ -266,9 +278,12 @@ export async function liveChannel(calls: Calls, sid: string, complete: () => voi
           if (await checkHazard()) return
         }
       }
+      const refused = (event.error as { client_event_id?: string } | undefined)?.client_event_id
+      // Losing that nicety is no reason to lose the call.
+      if (event.type === 'error' && refused?.startsWith('quiet_')) return
       if (event.type === 'error') {
         if (await checkHazard()) return
-        await end('model_error')
+        await end('model_error', JSON.stringify(event.error ?? '').slice(0, 400))
         return
       }
       if (!finished && event.type === 'session.output_transcript.delta' && typeof event.delta === 'string' && event.delta) {
@@ -374,9 +389,9 @@ export async function liveChannel(calls: Calls, sid: string, complete: () => voi
       audio: { format: TWILIO_AUDIO_FORMAT_FOR_GPT_LIVE, output: { voice: 'marin' } },
       delegation: {
         type: 'responses',
-        // Default 0 makes the model say "Mm-hmm" before every reply, which doubles lines and delays the real answer.
-        // Only acknowledge when the backend is genuinely slow.
-        acknowledgement_delay_ms: 1800,
+        // Leaves time to cancel the automatic acknowledgement, see dispatchModelEvent.
+        // 800 is the API's maximum: anything higher is refused and ends every call at the start.
+        acknowledgement_delay_ms: 800,
           responses: {
             model: e.TEXT_MODEL,
             instructions: [

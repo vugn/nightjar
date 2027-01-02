@@ -425,7 +425,10 @@ export function turn(previous: Intake, text: string, access: Access, model?: Pat
     state.tech = undefined
     state.unit = roster.units.includes(unit) ? unit : undefined
   }
-  const detectedName = cleanName(model?.name) ?? extractName(text, previous.phase === 'name')
+  // One stray word is not a name until somebody asks for one, whatever the model makes of it.
+  const modelName = cleanName(model?.name)
+  const stray = previous.phase !== 'name' && modelName === cleanName(text)
+  const detectedName = (stray ? undefined : modelName) ?? extractName(text, previous.phase === 'name')
   if (detectedName === 'skip' && previous.phase === 'name') state.nameSkipped = true
   else if (detectedName && detectedName !== 'skip') {
     state.residentName = detectedName

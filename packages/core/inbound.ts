@@ -108,6 +108,7 @@ type Frame = {
   last?: boolean
   voicePrompt?: string
   digit?: string
+  description?: string
 }
 
 export class Inbound {
@@ -308,9 +309,9 @@ export class Inbound {
     let errors = 0
     let silent = 0
     let language = (c.data as Intake | null)?.language ?? 'en'
-    const send = (token: string, lang: string) => {
-      if (ws.readyState === 1)
-        ws.send(JSON.stringify({ type: 'text', token, last: true, lang: lang === 'es' ? 'es-US' : 'en-US' }))
+    // No lang: the session speaks whatever language the text is in. A fixed tag needs its own <Language> voice.
+    const send = (token: string) => {
+      if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'text', token, last: true }))
     }
     const quiet = () => {
       if (++silent > 2) {
@@ -321,7 +322,6 @@ export class Inbound {
         language === 'es'
           ? '¿Sigue ahí? Para usar el teclado, marque cero.'
           : 'Are you still there? You can press zero for the keypad.',
-        language,
       )
     }
     const timer = setInterval(quiet, 18_000)
@@ -332,6 +332,7 @@ export class Inbound {
     const handle = async (raw: RawData) => {
       const f = JSON.parse(raw.toString()) as Frame
       if (f.type === 'error') {
+        console.warn('ConversationRelay error', c.sid, f.description?.slice(0, 400))
         ws.close()
         return
       }
@@ -377,7 +378,7 @@ export class Inbound {
         ws.close()
         return
       }
-      send(next.reply, next.language)
+      send(next.reply)
     }
     ws.on('message', (raw) => void handle(raw).catch(() => ws.close()))
   }

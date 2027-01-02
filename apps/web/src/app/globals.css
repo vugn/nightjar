@@ -622,6 +622,10 @@
     text-align: center;
     mask-image: linear-gradient(transparent, #000 2.2rem);
   }
+  .transcript:focus-visible {
+    outline-width: 2px;
+    outline-offset: -2px;
+  }
   .transcript p {
     max-width: 38em;
     margin: 0 auto;
@@ -648,7 +652,7 @@
     padding-bottom: 1rem;
   }
   .subtitles[data-open="true"]::before {
-    background: rgb(from var(--haze) r g b / 0.94);
+    background: linear-gradient(transparent, rgb(from var(--haze) r g b / 0.94) 2.5rem);
   }
   .subtitles[data-open="true"] .transcript {
     height: auto;
