@@ -10,6 +10,7 @@ import { goodbye, voice } from './inbound.ts'
 import { answer } from './intake.ts'
 import { voiceOrigin, type Env } from './env.ts'
 import { goodbyeSpeech, speak, type SpeechCache } from './tts.ts'
+import type { Expects } from './devices.ts'
 
 export type Carrier = {
   create: (options: CallListInstanceCreateOptions) => Promise<{ sid: string }>
@@ -83,19 +84,24 @@ export class Outbound {
     const t = await s.ticket(scope, job.ticket)
     const leg: Leg = job.action === 'check' ? 'arrival' : token.startsWith('callback:') ? 'callback' : 'tech'
     const a = active(t)
-    if (leg === 'tech' && (a?.id !== token || a.simulated || !t.playTech)) return
+    if (leg === 'tech' && (a?.id !== token || a.simulated)) return
     if (leg === 'callback' && (t.callback !== 'pending' || token !== 'callback:' + t.round || !t.consent))
       return
     if (leg === 'arrival' && (t.state !== 'ARRIVAL_CHECK' || !t.consent || token !== String(t.round))) return
-    const to = row.target
+    const device =
+      leg === 'tech'
+        ? (await s.listDevices(scope)).find((d) => d.staff === a!.staff.id && d.target)
+        : undefined
+    // Without a device of their own, a technician is the caller, and only if the caller agreed to play one.
+    const to = device?.target ?? (leg !== 'tech' || t.playTech ? row.target : null)
     const isBrowser = to && /^client:nj_[a-f0-9]{40}$/.test(to)
     const allowed =
       to &&
       (isBrowser || e.PSTN_TEST_NUMBERS.includes(to)) &&
-      row.can_call &&
-      !row.muted &&
+      (device || (row.can_call && !row.muted)) &&
       (await callbacks(e, s))
-    const busy = await s.hasActiveCall(scope, s.clock() - limits.callSeconds * 1000)
+    // A device rings while the resident is still on the line.
+    const busy = !device && (await s.hasActiveCall(scope, s.clock() - limits.callSeconds * 1000))
     if (allowed && (busy || !(await s.quota('cps', 1, 1000)))) {
       await s.schedule(scope, t, job.action, token, 1100)
       return
@@ -122,7 +128,7 @@ export class Outbound {
       ticket: t.id,
       leg,
       token,
-      provider: 'twiml',
+      provider: device ? 'device' : 'twiml',
       started: s.clock(),
       status: 'queued',
       link: id,
@@ -209,13 +215,14 @@ export class Outbound {
     const { store: s, desk, env } = this.calls
     const t = await s.ticket(c.scope, c.ticket!)
     const row = await s.scope(c.scope)
-    if (!row || row.muted || !(await callbacks(env, s))) return goodbye()
+    const device = c.provider === 'device'
+    if (!row || (row.muted && !device) || !(await callbacks(env, s))) return goodbye()
     const user = (form.Digits || form.SpeechResult || '').trim()
     const spanish = t.language === 'es' && c.leg !== 'tech'
     const lang = spanish ? 'es' : 'en'
     const say = (en: string, es: string) => (spanish ? es : en)
-    const logTurn = (speaker: string, text: string) =>
-      s.log(c.scope, t, 'transcript.line', text, 'twilio', { speaker, at: s.clock(), leg: c.leg })
+    const logTurn = (speaker: string, text: string, expects?: Expects) =>
+      s.log(c.scope, t, 'transcript.line', text, 'twilio', { speaker, at: s.clock(), leg: c.leg, expects })
     const announce = say(
       "Hi, I'm Nora, the Harborview Lofts AI demo assistant. ",
       'Hola, soy Nora, la asistente de IA de Harborview Lofts. ',
@@ -242,7 +249,7 @@ export class Outbound {
       if (c.leg === 'tech') await this.response(c, t, 'MACHINE_DETECTED')
       return endSpeech(announce + say('You can call the demo line again.', 'Puede llamar otra vez a la línea de prueba.'))
     }
-    if (page === 'answer' && !row.target?.startsWith('client:') && form.AnsweredBy !== 'human')
+    if (page === 'answer' && !device && !row.target?.startsWith('client:') && form.AnsweredBy !== 'human')
       return await ask(
         'human',
         announce + say('Press one or say yes to continue.', 'Pulse uno o diga sí para continuar.'),
@@ -292,18 +299,20 @@ export class Outbound {
     const techName = a.staff.name.split(' ')[0] ?? 'Technician'
     if (first) {
       a.status = 'OFFERED'
+      a.answered = s.clock()
       await s.save(c.scope, t)
       await s.schedule(c.scope, t, 'timeout', a.id + ':offer', limits.decisionSeconds * 1000)
       const offer = intro + brief(t) + ' Say yes or press 1 to accept, 2 to decline, or 9 to stop these calls.'
-      await logTurn('Nora · Dispatch', offer)
+      await logTurn('Nora · Dispatch', offer, 'decision')
       return await ask('decision', offer)
     }
     // Only the offer itself mentions 9; at the ETA prompt "9" or "90" is a number of minutes.
     if (page === 'decision' && /^(9|stop|do not call|don.t call)\b/i.test(user)) {
       await logTurn(techName, 'Opted out of calls (pressed 9).')
-      await this.calls.mute(c.scope)
+      if (device) await s.removeDevice(c.scope, a.staff.id)
+      else await this.calls.mute(c.scope)
       await this.response(c, t, 'OPT_OUT')
-      return endSpeech('Calls are off for this session.')
+      return endSpeech(device ? 'Calls are off for this phone.' : 'Calls are off for this session.')
     }
     if (page === 'decision') {
       if (answer(user) !== true) {
@@ -317,7 +326,7 @@ export class Outbound {
       await s.deleteTicketJobs(t.id, ['timeout'])
       await logTurn(techName, user === '1' ? 'Accepted job (pressed 1).' : user)
       const prompt = 'How many minutes until you arrive? Say a number, or type it and press pound.'
-      await logTurn('Nora · Dispatch', prompt)
+      await logTurn('Nora · Dispatch', prompt, 'eta')
       return await ask('eta', prompt, true)
     }
     if (!answering(c)) return goodbye()
@@ -326,7 +335,11 @@ export class Outbound {
       if (eta && eta <= limits.maxEtaMinutes) {
         await s.updateCallDataAndTicket(c.sid, 'accepted:' + eta, c.ticket)
         await logTurn(techName, eta + ' minutes.')
-        await logTurn('Nora · Dispatch', eta + ' minutes to ' + t.unit + '. Press one to confirm or two to correct.')
+        await logTurn(
+          'Nora · Dispatch',
+          eta + ' minutes to ' + t.unit + '. Press one to confirm or two to correct.',
+          'confirm',
+        )
         return await ask(
           page === 'eta' ? 'confirm' : 'confirm2',
           eta + ' minutes to ' + t.unit + '. Press one to confirm or two to correct.',
@@ -335,7 +348,7 @@ export class Outbound {
       if (page === 'eta') {
         if (user) await logTurn(techName, user)
         const prompt = 'Sorry, I didn’t catch that. Enter minutes from 1 to 240, followed by pound.'
-        await logTurn('Nora · Dispatch', prompt)
+        await logTurn('Nora · Dispatch', prompt, 'eta')
         return await ask('retry', prompt, true)
       }
     }
@@ -343,7 +356,7 @@ export class Outbound {
     if (page === 'confirm' && user === '2') {
       await logTurn(techName, 'Requested to correct ETA (pressed 2).')
       const prompt = 'Enter minutes from 1 to 240, followed by pound.'
-      await logTurn('Nora · Dispatch', prompt)
+      await logTurn('Nora · Dispatch', prompt, 'eta')
       return await ask('retry', prompt, true)
     }
     await logTurn(techName, eta ? 'Confirmed ' + eta + ' minutes ETA.' : 'Accepted job.')
@@ -366,7 +379,9 @@ export class Outbound {
     if (c.leg === 'tech') {
       const a = active(t)
       if (a?.id === c.token) {
-        await this.response(c, t, answering(c) ? 'ACCEPTED' : (outcome[state] ?? 'FAILED'))
+        // Tapping "decline" on a browser phone reaches Twilio as a busy line.
+        const missed = c.provider === 'device' && state === 'busy' ? 'DECLINED' : (outcome[state] ?? 'FAILED')
+        await this.response(c, t, answering(c) ? 'ACCEPTED' : missed)
       }
       return
     }

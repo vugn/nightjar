@@ -1,39 +1,34 @@
 'use client'
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import type { Snapshot } from '../../../../packages/core/snapshot.ts'
-import type { Example } from '../../../../packages/simulator/scenarios.ts'
-import { hush, request, type Send, type Session } from '../lib/client-api.ts'
+import { request, type Send, type Session } from '../lib/client-api.ts'
+import { useDevice } from '../lib/useDevice.ts'
 import { usePhone } from './Phone.tsx'
 
-type Theme = 'light' | 'dark'
-
-type DeskContextValue = {
+type Desk = {
   session: Session | null
-  loadError: boolean
-  theme: Theme
-  toggleTheme: () => void
-  sound: boolean
-  setSound: (next: boolean) => void
-  name: Example
-  setName: (next: Example) => void
+  loadError: string
   selectedId: string | undefined
   selectTicket: (id?: string) => void
   busy: boolean
   warning: string
-  setWarning: (msg: string) => void
   connection: string
-  onCall: boolean
+  /** The resident's own call, when it is made from this browser. */
   phone: ReturnType<typeof usePhone>
+  /** The technician this screen plays, if any. */
+  seat: ReturnType<typeof useDevice>
+  play: (staff: string) => Promise<void>
+  free: (staff: string) => Promise<void>
   send: Send
   refreshSession: () => Promise<void>
+  /** Erases the calls of this session and keeps everyone's role. */
+  startOver: () => Promise<boolean>
   clearSession: () => Promise<void>
-  unlockJudge: (code: string) => Promise<void>
-  lockJudge: () => Promise<void>
 }
 
-const DeskContext = createContext<DeskContextValue | null>(null)
+const DeskContext = createContext<Desk | null>(null)
 
 export function useDesk() {
   const ctx = useContext(DeskContext)
@@ -41,111 +36,86 @@ export function useDesk() {
   return ctx
 }
 
+const needsSession = /^\/(desk|tickets|roster)/
+
 export function DeskProvider({ children }: { children: ReactNode }) {
   const router = useRouter()
+  const working = needsSession.test(usePathname())
   const [session, setSession] = useState<Session | null>(null)
-  const [loadError, setLoadError] = useState(false)
-  const [theme, setTheme] = useState<Theme>('light')
-  const [sound, setSound] = useState(false)
-  const [name, setName] = useState<Example>('leak')
-  const [selectedId, setSelectedId] = useState<string | undefined>(undefined)
+  const [loadError, setLoadError] = useState('')
+  const [selectedId, setSelectedId] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [warning, setWarning] = useState('')
   const [connection, setConnection] = useState('')
-
-  const data = session?.data
-  const phone = usePhone(data?.calls.findLast((c) => c.ended === null)?.leg)
+  const phone = usePhone(
+    session?.data.calls.findLast((c) => c.ended === null && c.provider !== 'device')?.leg,
+  )
+  const seat = useDevice({ mic: false })
   const lastVoice = useRef<string | undefined>(undefined)
   const linked = useRef(false)
   const selectSeq = useRef(0)
+  const loading = useRef<Promise<void>>(undefined)
 
-  useEffect(() => {
-    const isDark = document.documentElement.classList.contains('dark')
-    setTheme(isDark ? 'dark' : 'light')
-    const saved = sessionStorage.getItem('selected')
-    if (saved) setSelectedId(saved)
+  const refreshSession = useCallback(() => {
+    // One request at a time: two without a cookie would open two sessions.
+    loading.current ??= request<Session>('session')
+      .then(
+        (s) => {
+          lastVoice.current = s.data.tickets.find((t) => t.channel === 'voice')?.id
+          linked.current = s.data.linked
+          setSelectedId((id) => id ?? sessionStorage.getItem('selected') ?? s.data.tickets[0]?.id)
+          setSession(s)
+          setLoadError('')
+        },
+        // Only errors the server explains have a message worth showing.
+        (err: Error) =>
+          setLoadError(
+            err.name === 'Error' ? err.message : 'Your session is safe. Check your connection and try again.',
+          ),
+      )
+      .finally(() => {
+        loading.current = undefined
+      })
+    return loading.current
   }, [])
 
-  const loadSession = useCallback(async () => {
-    try {
-      const res = await fetch('/api/session', { cache: 'no-store' })
-      if (!res.ok) throw Error('Session unavailable')
-      const s = (await res.json()) as Session
-      lastVoice.current = s.data.tickets.find((t) => t.channel === 'voice')?.id
-      linked.current = s.data.linked
-      if (!sessionStorage.getItem('selected') && s.data.tickets[0]) {
-        setSelectedId(s.data.tickets[0].id)
-      }
-      setSession(s)
-      setLoadError(false)
-    } catch {
-      setLoadError(true)
-    }
-  }, [])
+  const ready = !!session
+  useEffect(() => {
+    if (working && !ready) void refreshSession()
+  }, [working, ready, refreshSession])
 
   useEffect(() => {
-    void loadSession()
-  }, [loadSession])
-
-  const hasSession = !!session
-  useEffect(() => {
-    if (!hasSession) return
+    if (!ready) return
     const source = new EventSource('/api/events')
     source.onopen = () => setConnection('')
     source.onerror = () => setConnection('Updates paused. Reconnecting...')
     source.onmessage = (message) => {
-      const update = JSON.parse(message.data) as { data: Snapshot; callbacks: boolean }
-      setSession((prev) =>
-        prev
-          ? {
-              ...prev,
-              data: update.data,
-              config: { ...prev.config, callbacks: update.callbacks },
-            }
-          : prev,
-      )
-      if (update.data.linked && (!linked.current || update.data.intake)) {
+      const { data, callbacks } = JSON.parse(message.data) as { data: Snapshot; callbacks: boolean }
+      setSession((prev) => prev && { ...prev, data, config: { ...prev.config, callbacks } })
+      // A call that reaches this screen always comes to the front.
+      if (data.linked && (!linked.current || data.intake)) {
         linked.current = true
-        router.push('/desk?stage=live')
+        router.push('/desk')
       }
-      const newest = update.data.tickets.find((t) => t.channel === 'voice')
+      const newest = data.tickets.find((t) => t.channel === 'voice')
       if (newest && newest.id !== lastVoice.current) {
         lastVoice.current = newest.id
         setSelectedId(newest.id)
-        router.push('/desk?stage=live')
+        router.push('/desk')
       }
     }
     return () => source.close()
-  }, [hasSession, router])
+  }, [ready, router])
 
   useEffect(() => {
     if (selectedId) sessionStorage.setItem('selected', selectedId)
-    else sessionStorage.removeItem('selected')
   }, [selectedId])
 
-  const onCall = !!data?.intake || ['connecting', 'active', 'ringing'].includes(phone.phase)
-  useEffect(() => {
-    if (onCall) hush()
-  }, [onCall])
-
-  const toggleTheme = useCallback(() => {
-    setTheme((prev) => {
-      const next: Theme = prev === 'light' ? 'dark' : 'light'
-      document.documentElement.classList.toggle('dark', next === 'dark')
-      localStorage.setItem('nightjar-theme', next)
-      return next
-    })
-  }, [])
-
-  const send: Send = useCallback(async (action) => {
-    const seq = selectSeq.current
+  const attempt = useCallback(async <T,>(work: () => Promise<T>) => {
     setBusy(true)
     setWarning('')
     try {
-      const result = await request<Awaited<ReturnType<Send>>>('command', 'POST', action)
-      setSession((prev) => (prev ? { ...prev, data: result.data } : prev))
-      if (result.id && selectSeq.current === seq) setSelectedId(result.id)
-      return result
+      return await work()
     } catch (err) {
       setWarning((err as Error).message)
       throw err
@@ -154,73 +124,77 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  const send: Send = useCallback(
+    (action) =>
+      attempt(async () => {
+        const seq = selectSeq.current
+        const result = await request<Awaited<ReturnType<Send>>>('command', 'POST', action)
+        setSession((prev) => prev && { ...prev, data: result.data })
+        if (result.id && selectSeq.current === seq) setSelectedId(result.id)
+        return result
+      }),
+    [attempt],
+  )
+
   const selectTicket = useCallback((id?: string) => {
     selectSeq.current += 1
-    hush()
     setWarning('')
     setSelectedId(id)
   }, [])
 
-  const clearSession = useCallback(async () => {
+  const play = async (staff: string) => {
+    await attempt(async () =>
+      seat.start((await request<{ key: string }>('devices', 'POST', { staff })).key),
+    ).catch(() => {})
+  }
+  const free = async (staff: string) => {
+    if (seat.view?.staff.id === staff) seat.stop()
+    await attempt(() => request('devices?staff=' + staff, 'DELETE')).catch(() => {})
+  }
+
+  const startOver = async () => {
     try {
-      await request('session', 'DELETE')
+      await attempt(() => request('session?keep=team', 'DELETE'))
       sessionStorage.removeItem('selected')
       phone.close()
-      location.reload()
-    } catch (err) {
-      setWarning((err as Error).message)
+      setSelectedId(undefined)
+      // Reloading the session also reopens the event stream on the new one.
+      setSession(null)
+      await refreshSession()
+      return true
+    } catch {
+      return false
     }
-  }, [phone])
+  }
 
-  const unlockJudge = useCallback(
-    async (code: string) => {
-      setBusy(true)
-      setWarning('')
-      try {
-        await request<{ unlocked: boolean }>('access', 'POST', { code })
-        await loadSession()
-      } finally {
-        setBusy(false)
-      }
-    },
-    [loadSession],
-  )
-
-  const lockJudge = useCallback(async () => {
-    setBusy(true)
-    try {
-      await request<{ unlocked: boolean }>('access', 'DELETE')
+  const clearSession = async () => {
+    await attempt(async () => {
+      await request('session', 'DELETE')
+      sessionStorage.removeItem('selected')
+      seat.stop()
       phone.close()
-      await loadSession()
-    } finally {
-      setBusy(false)
-    }
-  }, [loadSession, phone])
+      location.reload()
+    }).catch(() => {})
+  }
 
   return (
     <DeskContext.Provider
       value={{
         session,
         loadError,
-        theme,
-        toggleTheme,
-        sound,
-        setSound,
-        name,
-        setName,
         selectedId,
         selectTicket,
         busy,
         warning,
-        setWarning,
         connection,
-        onCall,
         phone,
+        seat,
+        play,
+        free,
         send,
-        refreshSession: loadSession,
+        refreshSession,
+        startOver,
         clearSession,
-        unlockJudge,
-        lockJudge,
       }}
     >
       {children}

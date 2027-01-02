@@ -4,13 +4,13 @@ A resident calls at 2 AM. Water is coming through the ceiling, next to a light. 
 
 Nightjar is a voice-first hackathon project for small property managers. **Nora** handles the conversation. A versioned policy decides urgency. A durable PostgreSQL queue offers one job at a time and tracks it through the arrival check. Every decision has an inspectable reason.
 
-![Nightjar ticket log showing a missed offer, a decline, a 27-minute acceptance and the resident callback](docs/switchboard.png)
+![The live desk while Nora calls Jordan: the city at night, the call arcing to Jordan's house, and Jordan's phone ringing with the answers of Alex and Priya below it](docs/nightjar.jpg)
 
 ## Architecture at a glance
 
 Nightjar runs as four coordinated services backed by **PostgreSQL 17** and **Drizzle ORM**:
 
-- `apps/web` — Next.js 16 App Router switchboard console and authenticated session APIs (`PORT=3000`).
+- `apps/web` — Next.js 16 App Router site, live desk and authenticated session APIs (`PORT=3000`). The building, the street and the city behind every page are one three.js scene that follows the stored events.
 - `apps/voice` — Fastify Twilio Voice webhook, Media Streams (`@twilio/voice-sdk` / Agent Connect GPT-Live), and ConversationRelay WebSocket gateway (`VOICE_PORT=4187`).
 - `apps/worker` — Headless durable job worker, carrier leg reconciler, and heartbeat health server (`WORKER_PORT=4188`).
 - `packages/db`, `packages/core`, `packages/triage`, `packages/dispatch`, `packages/scripts` — Shared PostgreSQL schema/migrations, `LISTEN/NOTIFY` event hub, rules engine, and dispatch state machine.
@@ -28,7 +28,7 @@ docker compose up -d --build --wait
 
 If port `5432` on your machine is already occupied by a local PostgreSQL server, pass `PG_LOCAL_PORT=55432 docker compose up -d --build --wait`. Inside the Compose network, `web`, `voice`, and `worker` talk to `postgres:5432` automatically.
 
-Open [the switchboard](http://127.0.0.1:3000) once health checks pass (`3000/health`, `4187/health`, `4188/health`).
+Open [Nightjar](http://127.0.0.1:3000) once health checks pass (`3000/health`, `4187/health`, `4188/health`).
 
 ### Multi-terminal development
 
@@ -45,23 +45,25 @@ Optional voice gateway terminal (for live webhook testing):
 DATABASE_URL=postgresql://nightjar:nightjar@127.0.0.1:55432/nightjar npm run dev:voice
 ```
 
-1. Select **Watch it in 60 seconds**. As Maya in unit 3B, tap the leak report.
-2. Alex misses the offer and Priya declines. Answer the technician phone as Jordan, press **1**, then dial **27#** or tap **Use 27 min ETA**.
-3. Answer the resident phone to hear the confirmed ETA, then open **View dispatch record**.
-4. In **Ticket log**, select **Add neighbor report** and confirm that there is still one assignment. Run **Recheck saved facts** to verify policy determinism. Download the **Morning brief**.
-5. Change who is on shift under **Roster** and run the walkthrough again.
+1. Select **Watch a night in one minute**. It plays by itself. Touch a phone at any moment to take over.
+2. As Maya in 3B, select **Tell her about the leak**. Alex misses the call and Priya declines.
+3. Answer Jordan's phone, select **I'll take it** and type **27#**. Answer Maya's phone to hear the arrival time.
+4. Under **Records**, run **Recheck saved facts** to confirm that the same facts give the same priority. Download the **Morning brief**.
+5. Change who is on shift under **Team** and run the night again.
 6. Compare the other cases in a terminal: `npm run sim -- gas` ends in a safety hold, `npm run sim -- routine` waits for the morning and `npm run sim -- escalation` reaches the manager. `npm run sim -- chat` lets you type a whole call.
 
-The walkthrough creates a private, persistent ticket and runs on shortened timers. It plays recorded demo audio without contacting a telephone network or paid AI service. **Call Nora** needs the live setup below.
+The film creates a private, persistent ticket and runs on shortened timers. It plays recorded demo audio without contacting a telephone network or paid AI service. Calling Nora needs the live setup below.
 
 ## Connect a phone and deploy
 
 - Follow the [live call runbook](docs/LIVE.md) to configure HTTPS origins, Twilio numbers, TwiML Apps, OpenAI keys, Turnstile, and limits. Run `npm run preflight` locally and `npm run preflight -- --online` once public HTTPS is active.
 - Follow the [Dokploy deployment guide](docs/DOKPLOY.md) to deploy `postgres`, `nightjar-worker`, `nightjar-voice`, and `nightjar-web` with internal `DATABASE_URL` and Traefik routing.
 
-The configured number appears on the live stage. A caller who cannot be dialed back stays on the line and hears the dispatch as it happens: who was called, who declined and the confirmed ETA. Use **Follow a phone call on this screen** to generate a single-use 8-digit keypad code. A linked caller can return with a fresh code from the same phone to check status, work a job as Jordan or hear the manager brief. Browser users can take these roles in their own registered session.
+The configured number is on the home page and the live desk, and anyone can call it without a code or an account. **Show my call on this screen** links that call to the screen: scan the QR code, and the desk shows what Nora hears, which rule decides and who she calls. A caller who cannot be dialed back stays on the line and hears the dispatch as it happens: who was called, who declined and the confirmed ETA. A linked caller can return with a fresh code from the same phone to check status, work a job as Jordan or hear the manager brief.
 
-**Demo boundaries.** The building and roster are fictional. Alex, Priya, manager acknowledgments and vendors are simulated. The tester can play Jordan and make a manager decision. The server can only return a call to its registered browser or an explicitly preapproved test caller with separate permissions. There is no arbitrary dial form. A successful carrier callback does not prove the recipient heard the message. This software cannot send emergency services or real maintenance staff. In a US emergency contact 911 directly.
+**Real phones as technicians.** Nora's calls to the team can ring for real. On the live desk, **Use a phone** shows a QR code that turns a friend's phone into Alex's, Priya's or Jordan's. They can accept, decline or let it ring, and Nora moves on. When you are alone, the computer that shows your call rings as Jordan. Roles without a phone are simulated and labeled as such.
+
+**Demo boundaries.** The building and roster are fictional. Technicians without a phone, manager acknowledgments and vendors are simulated. The tester can make a manager decision. The server can only call a browser registered in the same session or an explicitly preapproved test caller with separate permissions. There is no arbitrary dial form. A successful carrier callback does not prove the recipient heard the message. This software cannot send emergency services or real maintenance staff. In a US emergency contact 911 directly.
 
 ## How it works
 

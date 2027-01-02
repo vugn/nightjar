@@ -36,6 +36,7 @@ export type Attempt = {
   staff: Staff
   at: number
   deadline?: number
+  answered?: number
   ended?: number
   reason: string
   simulated: boolean

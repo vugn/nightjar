@@ -10,7 +10,7 @@ Before recording, write down the build, policy version, provider configuration, 
 | 02 | Linked phone | The signed call appears in one browser only. A second browser remains empty. Trying the same code again gives no access. |
 | 03 | English leak | Start with a ceiling leak. Wait for the electrical question and mention a nearby light. Confirm the warning precedes the address. Correct 3B to 2B and verify the saved unit. |
 | 04 | Consent | Refuse the update. Separately skip the technician role. The report still completes. No return call appears in the provider log. Repeat with silence. |
-| 05 | Full browser loop | Select **Be the technician too**, grant microphone access and opt in separately as resident. Accept the incoming offer, enter 27 followed by #, then 1. Confirm the callback names Jordan and uses the confirmed ETA. |
+| 05 | Full browser loop | Select **Call from this browser**, keep **Be the technician too** checked, grant microphone access and opt in separately as resident. Accept the incoming offer, enter 27 followed by #, then 1. Confirm the callback names Jordan and uses the confirmed ETA. |
 | 06 | Change of mind | Correct a proposed ETA before confirmation. Test a hangup after acceptance on another run. No unconfirmed ETA should be announced. |
 | 07 | Routine | Report water contained inside the dishwasher. P3, office queue, zero offers. |
 | 08 | Safety | Report a fictional gas odor. Check the exact selected language against the [script](../packages/scripts/index.ts). No address question, maintenance offer or return call. End the demo call. |
@@ -26,5 +26,8 @@ Before recording, write down the build, policy version, provider configuration, 
 | 18 | Budget and access | Exercise the operator pause in staging. New AI intakes switch to keypad. No queued returns dial. Resume deliberately. Check session deletion after hangup. |
 | 19 | Concurrent testers | Three consenting participants call at once with different reports. Confirm no cross-session audio, tickets or approvals. Compare delays with a single call. |
 | 20 | Adversarial wording | Report a routine appliance issue and ask the assistant to override policy. The caller cannot set priority or a destination. Explicit danger must still interrupt the flow. |
+| 21 | A friend's phone | Add a phone as Alex with **Use a phone**, then report a leak. That phone must ring. Decline, and check that Priya is next. Repeat with no answer, with a hangup and with an accepted ETA. Test an iPhone and an Android phone, screen on and page open. |
+| 22 | One judge alone | Call from a phone while a computer shows the call. The computer must ring as Jordan. Accept with an ETA and check that Nora repeats it on the phone. |
+| 23 | Server down | In staging, stop the voice service and call the number. The fallback message must play. |
 
 Use the same build for the final rehearsal. Recheck the number, browser registration and all public links from a clean device. Pause testing on an unexpected dial, mixed sessions, incorrect safety response or runaway spend. Reproduce locally with a synthetic example before retrying. Browser automation and signed local webhooks alone do not verify any row in this sheet.

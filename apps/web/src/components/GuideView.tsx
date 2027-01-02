@@ -1,141 +1,147 @@
 'use client'
 
 import Link from 'next/link'
-import { ArrowRight, ChevronRight, Radio } from 'lucide-react'
 import type { Config } from '../lib/client-api.ts'
+import { useDark } from '../lib/theme.ts'
+import { useScene } from '../scene/Scene.tsx'
+import { Stage } from './Stage.tsx'
 
 export type GuideMeta = Pick<Config, 'voice' | 'phone' | 'ruleVersion' | 'rules'>
 
+const night = [
+  [
+    'She listens.',
+    'Describe the problem in English or Spanish. Nora checks for danger first, then asks for whatever is missing and reads the apartment back.',
+  ],
+  [
+    'A rule decides.',
+    'The server runs the facts through a fixed list of rules. Gas, smoke or sparks: leave and call 911, no technician is sent in. A dishwasher waits for 8 AM.',
+  ],
+  [
+    'She rings one person at a time.',
+    'Whoever is on shift, has the skill and hasn’t been woken up too often tonight. No answer, voicemail or a no, and she’s already dialing the next one.',
+  ],
+  [
+    'She reports back.',
+    'The technician confirms an arrival time by voice or keypad. Nora passes it to the resident, and later checks that the technician really came.',
+  ],
+] as const
+
+const path = [
+  [
+    'The call',
+    'Twilio answers the number and connects Nora’s voice. If the live voice model can’t run, a second voice pipeline takes over, and after that a plain keypad menu.',
+  ],
+  [
+    'The gateway',
+    'A Fastify service holds the conversation. The model can only fill in a fixed form of facts. It can’t pick a priority or dial anybody.',
+  ],
+  [
+    'The dispatcher',
+    'A separate worker makes the calls from a queue in PostgreSQL, so a crash or restart picks up where it stopped.',
+  ],
+  [
+    'This screen',
+    'Every step is written down first and shown second. What you see here is the record itself.',
+  ],
+] as const
+
+const levels: Record<string, [string, string]> = {
+  P0: ['Leave and call 911', 'text-stop'],
+  P1: ['Call the team now', 'text-lamp'],
+  P2: ['First thing in the morning', 'text-ink'],
+  P3: ['Office hours', 'text-ink'],
+}
+
 export function GuideView({ meta }: { meta: GuideMeta }) {
-  const rules = meta.rules ?? []
-
+  useScene({ view: 'tower', tod: useDark() ? 0 : 1 })
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-6">
-      <div>
-        <p className="eyebrow m-0 text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-          NIGHTJAR / FIELD GUIDE
-        </p>
-        <h1 className="m-0 mt-1 font-display text-2xl font-bold tracking-tight text-[var(--ink)]">How it works</h1>
-        <p className="m-0 mt-1 text-sm text-[var(--ink-muted)]">
-          Nora handles after-hours maintenance calls for a fictional apartment building. Watch the walkthrough, or call
-          Nora yourself from the live stage.
-        </p>
-      </div>
+    <Stage
+      wide
+      title={<h1>How Nora works.</h1>}
+      note="She’s named after the nightjar, a bird that’s awake while everyone sleeps. Ours sits on the water tower until the phone rings."
+    >
+      <div className="grid gap-12">
+        <section>
+          <h2 className="text-[1.9rem]">One call, start to finish</h2>
+          <ol className="mt-5 grid gap-5">
+            {night.map(([title, text]) => (
+              <li key={title}>
+                <h3 className="text-[1.25rem]">{title}</h3>
+                <p className="mt-1">{text}</p>
+              </li>
+            ))}
+          </ol>
+          <Link href="/desk?start=1" className="btn btn-main mt-6">
+            Watch a night in one minute
+          </Link>
+        </section>
 
-      <ol className="m-0 grid list-none grid-cols-1 gap-4 p-0 sm:grid-cols-2">
-        {[
-          [
-            'Listen',
-            'Describe a problem in unit 3B, in English or Spanish. Nora checks for danger before confirming your address.',
-          ],
-          [
-            'Decide',
-            'The server applies a fixed set of rules. Routine requests wait for 8 AM. Life-safety hazards stop maintenance dispatch.',
-          ],
-          [
-            'Dispatch',
-            'Eligible workers are tried one by one instead of waking everyone at once. Keypad confirmation sets an ETA.',
-          ],
-          [
-            'Follow through',
-            'If a resident authorized callbacks, Nightjar calls back with the confirmed arrival estimate and checks arrival later.',
-          ],
-        ].map(([heading, body], index) => (
-          <li
-            key={heading}
-            className="flex gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4"
-          >
-            <span className="num inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] text-xs font-bold text-[var(--accent)]">
-              {index + 1}
-            </span>
-            <div>
-              <strong className="block text-sm font-semibold text-[var(--ink)]">{heading}</strong>
-              <p className="m-0 mt-1 text-sm leading-relaxed text-[var(--ink-muted)]">{body}</p>
+        <section>
+          <h2 className="text-[1.9rem]">The rules</h2>
+          <p className="mt-2">
+            {meta.rules.length} of them, checked from the most dangerous down. The first match sets the
+            priority, and Nora reads out its words exactly as written. This is version {meta.ruleVersion}.
+          </p>
+          {Object.entries(levels).map(([level, [what, color]]) => (
+            <div key={level} className="mt-6">
+              <h3 className={'text-[1.25rem] ' + color}>
+                {level}: {what.charAt(0).toLowerCase() + what.slice(1)}
+              </h3>
+              <ul className="mt-2 grid gap-1.5">
+                {meta.rules
+                  .filter((r) => r.level === level)
+                  .map((r) => (
+                    <li key={r.id} className="grid grid-cols-[3rem_1fr] gap-2">
+                      <span className="text-soft">{r.id}</span>
+                      <span>{r.reason}</span>
+                    </li>
+                  ))}
+              </ul>
             </div>
-          </li>
-        ))}
-      </ol>
-
-      <Link
-        href="/desk?start=1"
-        className="inline-flex h-10 w-fit items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-ink)] no-underline hover:bg-[var(--accent-hover)]"
-      >
-        <span>Watch it in 60 seconds</span>
-        <ArrowRight size={14} aria-hidden="true" />
-      </Link>
-
-      <section className="flex flex-col gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-5">
-        <h2 className="m-0 flex items-center gap-2 text-base font-semibold text-[var(--ink)]">
-          <Radio size={16} aria-hidden="true" />
-          <span>Twilio Voice &amp; Service Architecture</span>
-        </h2>
-        <p className="m-0 text-sm leading-relaxed text-[var(--ink-muted)]">
-          {meta.phone
-            ? 'The live demo line is configured for ' + meta.voice + '.'
-            : 'This build is in simulation mode. No telephone or paid AI connection is enabled.'}
-        </p>
-        <p className="m-0 text-sm leading-relaxed text-[var(--ink-muted)]">
-          Nightjar runs separated Web (Next.js App Router), Voice Gateway (Fastify + Twilio Agent Connect and
-          ConversationRelay), and Durable Dispatch Worker services backed by PostgreSQL 17 and LISTEN/NOTIFY. Browser
-          calling uses Twilio Voice SDK, and PSTN job offers use answering machine detection.
-        </p>
-        <p className="m-0 text-sm leading-relaxed text-[var(--ink-muted)]">
-          Interactive dual-phone scenarios run against real PostgreSQL state transitions and timers inside an isolated
-          per-browser sandbox. All staff and properties are fictional.
-        </p>
-      </section>
-
-      <details className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4">
-        <summary className="flex cursor-pointer items-center justify-between text-sm font-semibold text-[var(--ink)]">
-          <span>Dispatch rules</span>
-          <small className="num flex items-center gap-1 text-xs text-[var(--ink-muted)]">
-            {meta.ruleVersion}
-            <ChevronRight size={14} aria-hidden="true" />
-          </small>
-        </summary>
-        <div className="mt-3 space-y-2 border-t border-[var(--border)] pt-3">
-          {rules.map((rule) => (
-            <p className="m-0 flex flex-wrap items-center gap-2 text-xs text-[var(--ink-muted)]" key={rule.id}>
-              <span
-                className={
-                  'num rounded border px-1.5 py-0.5 text-[11px] font-bold ' +
-                  (rule.level === 'P0'
-                    ? 'border-[var(--crimson-border)] bg-[var(--crimson-soft)] text-[var(--crimson)]'
-                    : rule.level === 'P1'
-                      ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                      : 'border-[var(--border)] bg-[var(--slate-pill)] text-[var(--ink)]')
-                }
-              >
-                {rule.level}
-              </span>
-              <code className="font-semibold text-[var(--ink)]">{rule.id}</code>
-              <span>{rule.reason}</span>
-            </p>
           ))}
-        </div>
-      </details>
+        </section>
 
-      <section className="flex flex-col gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-5">
-        <h2 className="m-0 text-base font-semibold text-[var(--ink)]">Privacy and safety</h2>
-        <p className="m-0 text-sm leading-relaxed text-[var(--ink-muted)]">
-          Use fictional details only. Nightjar stores no audio. The demo keeps structured reports, session
-          transcripts, consent, call identifiers, eligible return destinations and event history in PostgreSQL for
-          up to 24 hours. Clear your session in the ticket log. Voice providers may process call content under
-          their own policies.
-        </p>
-        <p className="m-0 text-sm font-medium text-[var(--ink)]">
-          This demo cannot send real help. For emergencies in the US, call 911 directly.
-        </p>
-        <p className="m-0 pt-1 text-xs text-[var(--ink-muted)]">
-          <a className="font-semibold text-[var(--accent)] hover:underline" href="/third-party-licenses.txt">
-            Software licenses
-          </a>{' '}
-          ·{' '}
-          <a className="font-semibold text-[var(--accent)] hover:underline" href="/font-licenses.txt">
-            Font licenses
-          </a>
-        </p>
-      </section>
-    </div>
+        <section>
+          <h2 className="text-[1.9rem]">Under the roof</h2>
+          <p className="mt-2">
+            {meta.phone
+              ? 'The line you can call right now runs in ' + meta.voice + ' mode.'
+              : 'This build is in simulation mode: no phone line and no paid AI is connected.'}
+          </p>
+          <dl className="mt-5 grid gap-4">
+            {path.map(([name, text]) => (
+              <div key={name} className="grid gap-x-6 sm:grid-cols-[9rem_1fr]">
+                <dt className="font-[680]">{name}</dt>
+                <dd>{text}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+
+        <section>
+          <h2 className="text-[1.9rem]">Privacy and safety</h2>
+          <div className="mt-2 grid gap-3">
+            <p>
+              This demo can’t send real help. In an emergency in the US, call 911. Harborview Lofts and its
+              staff are made up, so please use made-up details too.
+            </p>
+            <p>
+              Nightjar stores no audio. It keeps reports, transcripts, consent, call identifiers and the
+              numbers it may call back for up to 24 hours. You can delete all of it from Records. Voice
+              providers handle call content under their own policies.
+            </p>
+            <p className="flex flex-wrap gap-x-5">
+              <a className="link" href="/third-party-licenses.txt">
+                Software licenses
+              </a>
+              <a className="link" href="/font-licenses.txt">
+                Font license
+              </a>
+            </p>
+          </div>
+        </section>
+      </div>
+    </Stage>
   )
 }

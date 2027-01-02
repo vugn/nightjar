@@ -190,6 +190,20 @@ export const phoneLinks = pgTable('phone_links', {
     .references(() => calls.sid, { onUpdate: 'cascade', onDelete: 'cascade' }),
 })
 
+export const devices = pgTable(
+  'devices',
+  {
+    scope: text('scope')
+      .notNull()
+      .references(() => sandboxes.id, { onDelete: 'cascade' }),
+    staff: text('staff').notNull(),
+    secret: text('secret').notNull().unique(),
+    target: text('target'),
+    seen: bigint('seen', { mode: 'number' }).notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.scope, t.staff] })],
+)
+
 export const callerRoles = pgTable('caller_roles', {
   sid: text('sid')
     .primaryKey()

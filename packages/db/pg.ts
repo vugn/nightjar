@@ -32,8 +32,15 @@ type TxContext = {
 const migrationSql = [
   readFileSync(resolveRepoFile('packages', 'db', 'migrations', '0001_init.sql'), 'utf8'),
   readFileSync(resolveRepoFile('packages', 'db', 'migrations', '0002_auth_and_roster.sql'), 'utf8'),
+  readFileSync(resolveRepoFile('packages', 'db', 'migrations', '0003_devices.sql'), 'utf8'),
 ].join('\n\n')
 const MIGRATION_LOCK_ID = 84729104
+const deviceColumns = {
+  scope: schema.devices.scope,
+  staff: schema.devices.staff,
+  target: schema.devices.target,
+  seen: schema.devices.seen,
+}
 
 function quoteIdent(name: string) {
   if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name)) throw Error('Invalid PostgreSQL identifier: ' + name)
@@ -850,6 +857,53 @@ export class PgStore implements Store {
   async deletePhoneLink(scope: string) {
     await this.orm().delete(schema.phoneLinks).where(eq(schema.phoneLinks.scope, scope))
     await this.touch(scope)
+  }
+
+  async inviteDevice(scope: string, staff: string, secret: string) {
+    await this.orm()
+      .insert(schema.devices)
+      .values({ scope, staff, secret })
+      .onConflictDoUpdate({
+        target: [schema.devices.scope, schema.devices.staff],
+        set: { secret: sql`EXCLUDED.secret`, target: null, seen: 0 },
+      })
+    await this.touch(scope)
+  }
+
+  async findDevice(secret: string) {
+    const [row] = await this.orm()
+      .select(deviceColumns)
+      .from(schema.devices)
+      .where(eq(schema.devices.secret, secret))
+    return row
+  }
+
+  async listDevices(scope: string) {
+    return this.orm()
+      .select(deviceColumns)
+      .from(schema.devices)
+      .where(eq(schema.devices.scope, scope))
+      .orderBy(asc(schema.devices.staff))
+  }
+
+  async updateDevice(scope: string, staff: string, patch: { target?: string; seen?: number }) {
+    await this.orm()
+      .update(schema.devices)
+      .set(patch)
+      .where(and(eq(schema.devices.scope, scope), eq(schema.devices.staff, staff)))
+    await this.touch(scope)
+  }
+
+  async removeDevice(scope: string, staff: string) {
+    await this.orm()
+      .delete(schema.devices)
+      .where(and(eq(schema.devices.scope, scope), eq(schema.devices.staff, staff)))
+    await this.touch(scope)
+  }
+
+  async moveDevices(from: string, to: string) {
+    await this.orm().update(schema.devices).set({ scope: to }).where(eq(schema.devices.scope, from))
+    await this.touch(to)
   }
 
   async insertCallerRole(sid: string, peer: string | null, role: CallRole) {

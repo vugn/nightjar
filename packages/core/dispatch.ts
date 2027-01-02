@@ -13,6 +13,7 @@ import { limits, triage } from '../triage/index.ts'
 import { describeIssue, type Facts } from '../triage/facts.ts'
 import type { Language } from '../scripts/index.ts'
 import { uid, type Job, type Store } from '../db/interface.ts'
+import { isLive } from './devices.ts'
 
 export type Report = {
   unit: string
@@ -44,7 +45,8 @@ const demoOutcome = (t: Ticket, a: Attempt): Outcome => {
   if (t.pool === 'manager' || t.pool === 'vendor') return 'ACCEPTED'
   if (a.staff.id === 'alex') return 'NO_ANSWER'
   if (t.channel === 'escalation' || a.staff.id === 'priya') return 'DECLINED'
-  return 'ACCEPTED'
+  // A guided night has to reach Jordan, who is played by the visitor.
+  return t.channel === 'guided' ? 'NO_ANSWER' : 'ACCEPTED'
 }
 
 export function brief(t: Ticket) {
@@ -314,7 +316,10 @@ export class Dispatcher {
         if (override?.onShift !== undefined) duty[id] = { onShift: override.onShift }
       }
     }
-    const others = (await this.store.tickets(scope)).filter((x) => x.id !== t.id)
+    // Like their reports, live calls and demo nights never mix: one must not use up the other's team.
+    const others = (await this.store.tickets(scope)).filter(
+      (x) => x.id !== t.id && (x.channel === 'voice') === (t.channel === 'voice'),
+    )
     for (const item of [...others, t]) {
       for (const a of item.attempts) {
         duty[a.staff.id] ??= {}
@@ -322,6 +327,8 @@ export class Dispatcher {
         const sameNight = shiftDay(a.at) === tonight
         if (active(item)?.id === a.id || (item.assignee === a.staff.id && holdsJob(item))) d.busy = true
         if (sameNight && a.status === 'OPT_OUT') d.optedOut = true
+        // A guided night can be replayed, so it starts with a rested team every time.
+        if (item.channel === 'guided') continue
         if (!['FAILED', 'NO_ANSWER', 'BUSY', 'MACHINE_DETECTED', 'SUPERSEDED'].includes(a.status)) {
           if (sameNight) d.tonight = (d.tonight ?? 0) + 1
           d.recent = (d.recent ?? 0) + 1
@@ -347,8 +354,12 @@ export class Dispatcher {
       return
     }
     const staff = candidate.staff
+    const onDevice =
+      t.channel === 'voice' &&
+      t.pool === 'team' &&
+      (await s.listDevices(scope)).some((d) => d.staff === staff.id && isLive(d, now))
     const interactive =
-      staff.id === 'jordan' && (t.channel === 'guided' || (t.channel === 'voice' && t.playTech))
+      onDevice || (staff.id === 'jordan' && (t.channel === 'guided' || (t.channel === 'voice' && t.playTech)))
     const a: Attempt = {
       id: uid(),
       staff,
